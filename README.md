@@ -312,6 +312,92 @@ These commands retrieve organization-level information.
 `abxr-cli org info`
 * Description: Get organization info connected to the current API token.
 
+### Automations Commands
+
+An automation is a "when this happens, do that" rule for your devices, such as launching a companion app whenever a training app comes to the foreground, or rebooting a group of headsets every night.
+
+Automations run inside the CLI using the public API, so an automation only does anything while `automations run` is running: either as a long-running process, or one run at a time from a scheduler such as cron or a CI system. The limitations that come with that are listed below.
+
+#### Subcommands
+
+##### run
+* Usage:
+`abxr-cli automations run config [--interval SECONDS] [--once] [--dry-run]`
+* Positional Arguments:
+    * `config`: Path to the automations YAML file (see below).
+* Optional Arguments:
+    * --interval: Seconds between checks, overriding the file's `interval` (at least 5).
+    * --once: Check once and exit, for running from a scheduler.
+    * --dry-run: Log what each automation would do, without doing anything.
+* Description: Runs the automations in the file, logging one line for each task done, refused or skipped. Without `--once` it checks every interval until stopped with Ctrl+C. The file is checked first: a typo, an unknown key or a group ID that isn't in the organization stops the command with an error. The API token needs permission to view devices and groups, and to do the tasks the file uses (remote launch, reboot).
+
+#### Configuration file
+
+```yaml
+interval: 15                       # seconds between checks (default 15, at least 5)
+automations:
+  - name: Companion for Trainer    # unique; shown in the log
+    enabled: true                  # optional, default true
+    when:                          # optional: one trigger (see below)
+      foreground_app: com.acme.trainer
+    then:                          # one task (see below)
+      launch_app: com.acme.companion
+      quit_current_app: false
+    retry_after: 60                # optional: do the task again if the trigger still holds this many seconds later
+    targets:                       # organization: true, or groups and/or devices
+      groups: [<group id>]         # a group includes its subgroups
+      devices: [<device id>]
+      # organization: true         # every device in the organization
+```
+
+Triggers (`when:`):
+
+| Trigger | Holds while | Example |
+| --- | --- | --- |
+| `foreground_app` | the app, by package name, is in the foreground | `foreground_app: com.acme.trainer` |
+| `battery_below` | the battery is below a percentage (1 to 100) | `battery_below: 20` |
+| *(no `when:`)* | always: the task is done on every targeted device | |
+
+Tasks (`then:`):
+
+| Task | Does | Example |
+| --- | --- | --- |
+| `launch_app` | launches an app by package name; add `quit_current_app: true` to close the current app first | `launch_app: com.acme.companion` |
+| `reboot` | reboots the device | `reboot: true` |
+
+#### Long-running or scheduled
+
+* **Long-running** (`automations run file`): a trigger is an event. Every interval the CLI lists the organization's devices, and an automation fires for each device that has just started to meet its trigger: that just opened the app, or whose battery just dropped below the level. It doesn't fire again until the device has stopped meeting the trigger and starts again. Devices that already meet it when the command starts count as just starting.
+* **Scheduled** (`automations run file --once`, from cron or a CI schedule): a trigger is a condition. Each run checks once and fires for every targeted device that meets the trigger at that moment. An automation without `when:` fires for every targeted device, which is how scheduled tasks work:
+
+```yaml
+# nightly.yml, run with: abxr-cli automations run nightly.yml --once
+automations:
+  - name: Nightly reboot
+    then: {reboot: true}
+    targets: {groups: [<group id>]}
+```
+
+Automations without `when:` are refused in the long-running mode, where they would act on each device only once, the first time it was seen online. Schedulers can start runs late, so this suits "around 2am" rather than "exactly 2:00".
+
+`retry_after` (at least 15 seconds, long-running only, needs a `when:`) covers a task the API accepted that never took effect, such as a launch sent to a headset that was still starting up: if the device still meets the trigger that long after the last attempt, the task is done again, and the log shows the attempt number. It also retries after a connection error or server error, but not after the API refused the task (such as a launch in ArborXR Kiosk Mode), which would only be refused again. Retries count toward the per-device limit below.
+
+#### In both modes
+
+* Only online devices count. An offline device keeps its last state, so it doesn't fire again just for coming back online.
+* If the API refuses a task, for example a launch on a device in ArborXR Kiosk Mode, the refusal is logged and the task isn't retried until the trigger fires again. `--dry-run` can't know about these refusals ahead of time.
+* Automations act on any one device at most 5 times in 10 minutes, so two automations that set off each other's trigger can't loop.
+
+#### Limitations
+
+* Checks see snapshots: a device that leaves the trigger app and comes back between two checks isn't noticed, and a long-running automation can take up to one interval, plus the time the device takes to report, to fire.
+* What a run has seen is kept in memory, so restarting a long-running run fires again for devices that already meet a trigger.
+* Each check lists every active device in the organization (100 per request), so larger organizations make more requests per check.
+
+#### Adding triggers and tasks
+
+Triggers live in `abxr/automation_triggers.py` and tasks in `abxr/automation_tasks.py`. Each is a small class registered under its key in the file, and each module's docstring shows a complete example. A new trigger only has to say, for one device from the device list, whether the trigger holds right now; the engine takes care of targeting, firing once per occurrence, offline devices, the per-device limit and logging.
+
 
 ## CLI Usage Examples
 
@@ -434,6 +520,22 @@ Set a custom label for a bundle:
 Remove a label from a bundle:
 
 `abxr-cli app_bundles update_label 789e1234-e89b-12d3-a456-426614174000 --clear`
+
+### Running automations
+
+Check the file and see what each automation would do right now, without doing anything:
+
+`abxr-cli automations run automations.yml --once --dry-run`
+
+Run the automations until stopped with Ctrl+C:
+
+`abxr-cli automations run automations.yml`
+
+Run scheduled automations from cron, for example every night at 2am:
+
+`0 2 * * * abxr-cli automations run /path/to/nightly.yml --once`
+
+The scheduler's environment needs `ABXR_API_TOKEN` set; in a CI system, store it as a secret.
 
 
 ## Error Handling
