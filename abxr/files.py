@@ -135,10 +135,9 @@ class FilesService(ApiService):
         return self._parse_response(response)
 
     def remove_file_from_device(self, file_id, device_id):
-        url = self._url('devices', device_id, 'files')
-        data = {'fileId': file_id }
+        url = self._url('devices', device_id, 'files', file_id)
 
-        response = self.client.delete(url, json=data, headers=self.headers)
+        response = self.client.delete(url, headers=self.headers)
         response.raise_for_status()
 
         return self._parse_response(response)
@@ -153,10 +152,9 @@ class FilesService(ApiService):
         return self._parse_response(response)
 
     def remove_file_from_group(self, file_id, group_id):
-        url = self._url('groups', group_id, 'files')
-        data = { 'fileId': file_id }
+        url = self._url('groups', group_id, 'files', file_id)
 
-        response = self.client.delete(url, json=data, headers=self.headers)
+        response = self.client.delete(url, headers=self.headers)
         response.raise_for_status()
 
         return self._parse_response(response)

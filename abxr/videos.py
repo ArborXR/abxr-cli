@@ -38,6 +38,8 @@ class VideosService(ApiService):
             'videoPacking': video_packing,
             'audioEncoding': audio_encoding
         }
+        # The API rejects fields that don't apply (a 2D video's mapping, say), so send only those given
+        data = {field: value for field, value in data.items() if value is not None}
 
         response = self.client.post(url, json=data, headers=self.headers)
         response.raise_for_status()
@@ -115,18 +117,31 @@ class VideosService(ApiService):
         return response.json()
 
     def update_video(self, video_id, name, description, video_type, video_mapping, video_display, video_package, audio_encoding, tags):
+        """Change a video's properties, keeping the current value of any not given.
+
+        The API replaces a video's properties as a whole, so the current ones are read first. It also requires the
+        mapping and display except for 2D videos, and the packing only for stereoscopic ones, and refuses them
+        otherwise.
+        """
         url = self._url('videos', video_id)
+        current = self.get_video_detail(video_id)
+        details = current.get('details') or {}
+
+        def pick(given, current_value):
+            return given if given is not None else current_value
 
         payload = {
-            'name': name,
-            'description': description,
-            'videoType': video_type,
-            'videoMapping': video_mapping,
-            'videoDisplay': video_display,
-            'videoPacking': video_package,
-            'audioEncoding': audio_encoding,
-            'tags': tags
+            'name': pick(name, current.get('name')),
+            'description': pick(description, current.get('description')),
+            'videoType': pick(video_type, details.get('videoType')),
+            'audioEncoding': pick(audio_encoding, details.get('audioEncoding')),
+            'tags': pick(tags, current.get('tags') or []),
         }
+        if payload['videoType'] != 'TwoDimensional':
+            payload['videoMapping'] = pick(video_mapping, details.get('videoMapping'))
+            payload['videoDisplay'] = pick(video_display, details.get('videoDisplay'))
+            if payload['videoDisplay'] == 'Stereoscopic':
+                payload['videoPacking'] = pick(video_package, details.get('videoPacking'))
 
         response = self.client.put(url, headers=self.headers, json=payload)
         response.raise_for_status()
@@ -143,7 +158,7 @@ class VideosService(ApiService):
         response = self.client.patch(url, headers=self.headers, json=payload)
         response.raise_for_status()
 
-        return response.json()
+        return self._parse_response(response)
 
     def remove_tags_to_video(self, video_id, tags):
         url = self._url('videos', video_id, 'tags', 'detach')
@@ -155,7 +170,7 @@ class VideosService(ApiService):
         response = self.client.patch(url, headers=self.headers, json=payload)
         response.raise_for_status()
 
-        return response.json()
+        return self._parse_response(response)
 
 
 class CommandHandler:
@@ -172,7 +187,7 @@ class CommandHandler:
             video_detail = self.service.get_video_detail(self.args.video_id)
             print_formatted(self.args.format, video_detail)
 
-        elif self.args.videos_commands == Commands.UPDATE.value:
+        elif self.args.videos_command == Commands.UPDATE.value:
             video_detail = self.service.update_video(self.args.video_id, self.args.name, self.args.description, self.args.video_type, self.args.video_mapping, self.args.video_display, self.args.video_packing, self.args.audio_encoding, self.args.tags)
             print_formatted(self.args.format, video_detail)
 

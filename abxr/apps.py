@@ -231,13 +231,13 @@ class AppsService(ApiService):
         return response.json()
 
     def revoke_shared_app(self, app_id, release_channel_id, organization_slug):
-        url = self._url('apps', app_id, 'release-channels', release_channel_id, 'share')
+        url = self._url('apps', app_id, 'release-channels', release_channel_id, 'unshare')
         data = {'organizationSlug': organization_slug}
 
-        response = self.client.delete(url, json=data, headers=self.headers)
+        response = self.client.post(url, json=data, headers=self.headers)
         response.raise_for_status()
 
-        return response.json()
+        return self._parse_response(response)
 
 def _handle_zip_upload(args, apps_service):
     """Handle ZIP file upload by extracting and converting to bundle or regular upload

@@ -32,9 +32,8 @@ class UsersService(ApiService):
             "firstName": first_name,
             "lastName": last_name,
             "email": email,
+            "defaultRoleId": org_role_id,
         }
-        if org_role_id is not None:
-            payload["organizationRoleId"] = org_role_id
 
         response = self.client.post(url, headers=self.headers, json=payload)
         response.raise_for_status()
@@ -51,10 +50,9 @@ class UsersService(ApiService):
 
     def update_user(self, user_id, first_name, last_name):
         url = self._url('users', user_id)
-        payload = {
-            "firstName": first_name,
-            "lastName": last_name
-        }
+        # The API accepts a name left out, but not one sent as null
+        payload = {key: value for key, value in (("firstName", first_name), ("lastName", last_name))
+                   if value is not None}
 
         response = self.client.put(url, headers=self.headers, json=payload)
         response.raise_for_status()

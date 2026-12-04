@@ -611,3 +611,18 @@ The scheduler's environment needs `ABXR_API_TOKEN` set; in a CI system, store it
 * If the API token is missing (not provided via --token or environment variables), the tool will print:
 
 `API Token is required. Please set the ABXR_API_TOKEN environment variable or use the --token command line param`
+
+## Development
+
+Install the CLI in editable mode with the test dependencies, then run the tests:
+
+```
+pip install -e ".[test]"
+pytest
+pytest --cov=abxr --cov-report=term-missing   # with coverage, as CI runs it
+```
+
+* `tests/test_cli_commands.py` runs every CLI command end to end against a fake API (`tests/fake_api.py`) and states which API operations each must call. A new command needs a row there, and a test fails until it has one.
+* Every request the CLI makes to `/api/v3` is checked against `tests/fixtures/v3_api_contract.json`, built from the public OpenAPI spec: the method and path must be a v3 operation, query parameters and body fields must be ones it accepts, and the fake API answers with the operation's documented status (so a `204` can't be parsed as JSON by mistake). `system_apps` uses the internal API, which the spec doesn't cover. Rebuild the contract after API changes with `python scripts/update_api_contract.py`.
+
+CI (`.github/workflows/test.yml`) runs the tests on Python 3.9 to 3.12 and fails below 90% coverage. It also builds the package exactly as publishing does, checks every module is in the wheel, and tries the installed command. Publishing a version tag runs all of that first. `.github/workflows/api-contract.yml` rebuilds the contract from the live spec every Monday and checks the CLI against it.

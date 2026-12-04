@@ -73,8 +73,7 @@ def test_remove_file_from_device(mocker):
     svc.remove_file_from_device("f1", "d1")
 
     svc.client.delete.assert_called_once_with(
-        "https://api.xrdm.app/api/v3/devices/d1/files",
-        json={"fileId": "f1"},
+        "https://api.xrdm.app/api/v3/devices/d1/files/f1",
         headers=svc.headers,
     )
 
