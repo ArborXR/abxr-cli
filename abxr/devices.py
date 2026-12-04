@@ -40,8 +40,8 @@ class DevicesService(ApiService):
     def __init__(self, base_url, token):
         super().__init__(base_url, token)
 
-    def get_all_devices(self):
-        url = self._url('devices') + '?per_page=20'
+    def get_all_devices(self, per_page=20):
+        url = self._url('devices') + f'?per_page={per_page}'
         return self._get_all_pages(url)
 
     def get_device_detail(self, device_id):
@@ -53,12 +53,20 @@ class DevicesService(ApiService):
         return response.json()
 
     def launch_app(self, device_id, app_id):
-        url = self._url('devices', device_id, 'launch', app_id)
+        url = self._url('devices', device_id, 'launch', 'apps', app_id)
 
         response = self.client.post(url, headers=self.headers)
         response.raise_for_status()
 
-        return response.json()
+        return self._parse_response(response)
+
+    def launch_package(self, device_id, package_name, quit_current_app=False):
+        url = self._url('devices', device_id, 'launch', 'packages', package_name)
+
+        response = self.client.post(url, json={'shouldQuitCurrentApp': quit_current_app}, headers=self.headers)
+        response.raise_for_status()
+
+        return self._parse_response(response)
 
     def reboot_device(self, device_id):
         url = self._url('devices', device_id, 'reboot')
