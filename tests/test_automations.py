@@ -48,9 +48,11 @@ from abxr.automations import (
     Automation,
     AutomationEngine,
     CommandHandler,
+    ConfigError,
     check_can_loop,
     check_groups_exist,
     load_config,
+    reference_text,
 )
 from abxr.devices import DevicesService
 from tests.conftest import make_response
@@ -1261,3 +1263,203 @@ class TestWebhookThroughHttp:
         engine.run(15, once=True)
 
         assert logs[-1].endswith("post to the webhook at 127.0.0.1: refused: 404 no_service")
+
+
+# --- Every problem at once, `automations validate` and `automations reference` -------------------------------------
+
+
+BROKEN_FILE = """
+interval: 3
+automations:
+  - name: Battery alert
+    when: {battery_bellow: 20}
+    then: {webhok: "https://hooks.example.com/x"}
+    targets: {organization: true}
+  - name: Battery alert
+    then: [{reboot: true}, {remove_tags: []}]
+    targets: {groups: [g1], organization: true}
+"""
+
+VALID_FILE = """
+device_limit: {actions: 3, minutes: 5}
+automations:
+  - name: Battery alert
+    when: {battery_below: 15, charging: false}
+    then: {webhook: "https://hooks.example.com/services/T0/B0/secret"}
+    targets: {organization: true}
+  - name: Nightly reboot
+    then: [{reboot: true}, {remove_tags: Needs reboot}]
+    targets: {groups: [g1]}
+  - name: Old one
+    enabled: false
+    when: {comes_online: true}
+    then: {reboot: true}
+    targets: {organization: true}
+"""
+
+
+class TestEveryProblemAtOnce:
+    def test_reports_every_problem(self, tmp_path):
+        path = write_config(tmp_path, BROKEN_FILE)
+
+        with pytest.raises(ConfigError) as error:
+            load_config(path)
+
+        assert [error.value.without_path(problem) for problem in error.value.problems] == [
+            "interval: expected a whole number, at least 5",
+            "automation 'Battery alert': when: expected at least one trigger out of battery_below, charging, "
+            "comes_online, foreground_app, has_tag, headset_worn, not_in_app, storage_below_gb; found battery_bellow",
+            "automation 'Battery alert': then: expected one task out of add_release_channel, add_tags, "
+            "clear_app_data, launch_app, reboot, remove_release_channel, remove_tags, shutdown, webhook; "
+            "found webhok",
+            "automation 'Battery alert': another automation has the same name",
+            "automation 'Battery alert': then: task 2: remove_tags: expected a name or a non-empty list of names",
+            "automation 'Battery alert': targets: organization: true already covers every device; "
+            "leave out groups and devices",
+        ]
+        assert str(error.value).startswith(f"{path}: 6 problems:\n  - interval: expected")
+
+    def test_one_problem_keeps_its_own_message(self, tmp_path):
+        path = one_automation(tmp_path, "name: A, then: {reboot: true}")
+
+        with pytest.raises(ConfigError) as error:
+            load_config(path)
+
+        assert str(error.value) == f"{path}: automation 'A': missing targets"
+
+    def test_disabled_automations_are_named(self, tmp_path):
+        assert load_config(write_config(tmp_path, VALID_FILE)).disabled == ("Old one",)
+
+
+def validate_args(config, check_groups=False):
+    return argparse.Namespace(automations_command="validate", config=config, check_groups=check_groups,
+                              url="https://api.xrdm.app", token="tok", silent=False)
+
+
+class TestValidateCommand:
+    def test_a_valid_file_is_summarized(self, tmp_path, no_api, capsys):
+        path = write_config(tmp_path, VALID_FILE)
+
+        CommandHandler(validate_args(path)).run()
+
+        assert capsys.readouterr().out.splitlines() == [
+            f"{path} is valid: 2 automations, checked every 15 seconds when running long",
+            "  Battery alert: when the battery is below 15% and it is taken off charge, post to the webhook at "
+            "hooks.example.com on every device in the organization",
+            "  Nightly reboot: reboot then remove the tag Needs reboot on 1 group, every run (only with --once)",
+            "Turned off with enabled: false: Old one",
+            "Device limit: 3 actions per device in 5 minutes",
+            "Group IDs weren't checked against your organization; add --check-groups (needs an API token).",
+        ]
+        no_api.groups.assert_not_called()
+        no_api.devices.assert_not_called()
+
+    def test_a_broken_file_lists_every_problem_and_exits_1(self, tmp_path, no_api, capsys):
+        path = write_config(tmp_path, BROKEN_FILE)
+
+        with pytest.raises(SystemExit) as exit_info:
+            CommandHandler(validate_args(path)).run()
+
+        out = capsys.readouterr().out.splitlines()
+        assert exit_info.value.code == 1
+        assert out[0] == f"{path}: 6 problems"
+        assert out[1] == "  - interval: expected a whole number, at least 5"
+        assert len(out) == 7
+
+    def test_check_groups_reports_groups_not_in_the_organization(self, tmp_path, no_api, capsys):
+        no_api.groups.return_value.get_all_groups.return_value = [{"id": "other"}]
+        path = write_config(tmp_path, VALID_FILE)
+
+        with pytest.raises(SystemExit) as exit_info:
+            CommandHandler(validate_args(path, check_groups=True)).run()
+
+        assert exit_info.value.code == 1
+        assert capsys.readouterr().out.splitlines() == [
+            f"{path}: 1 problem",
+            "  - automation 'Nightly reboot': group(s) not found in this organization: g1",
+        ]
+
+    def test_check_groups_passes_when_the_groups_exist(self, tmp_path, no_api, capsys):
+        path = write_config(tmp_path, VALID_FILE)
+
+        CommandHandler(validate_args(path, check_groups=True)).run()
+
+        out = capsys.readouterr().out
+        assert "is valid" in out and "weren't checked" not in out
+        no_api.groups.return_value.get_all_groups.assert_called_once_with()
+
+    def test_needs_no_token(self, tmp_path, no_api, monkeypatch, capsys):
+        monkeypatch.setattr(cli, "ABXR_API_TOKEN", None)
+        monkeypatch.setattr(sys, "argv", ["abxr-cli", "automations", "validate", write_config(tmp_path, VALID_FILE)])
+
+        cli.main()
+
+        assert "is valid" in capsys.readouterr().out
+
+    def test_check_groups_needs_a_token(self, tmp_path, no_api, monkeypatch, capsys):
+        monkeypatch.setattr(cli, "ABXR_API_TOKEN", None)
+        monkeypatch.setattr(sys, "argv", ["abxr-cli", "automations", "validate", write_config(tmp_path, VALID_FILE),
+                                          "--check-groups"])
+
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main()
+
+        assert exit_info.value.code == 1
+        assert "API Token is required" in capsys.readouterr().out
+        no_api.groups.assert_not_called()
+
+    def test_run_still_needs_a_token(self, tmp_path, no_api, monkeypatch, capsys):
+        monkeypatch.setattr(cli, "ABXR_API_TOKEN", None)
+        monkeypatch.setattr(sys, "argv", ["abxr-cli", "automations", "run", write_config(tmp_path, VALID_FILE)])
+
+        with pytest.raises(SystemExit):
+            cli.main()
+
+        assert "API Token is required" in capsys.readouterr().out
+
+
+class TestReference:
+    def test_lists_every_trigger_and_task(self):
+        text = reference_text()
+
+        for key, cls in list(TRIGGERS.items()) + list(TASKS.items()):
+            assert f"\n  {key} " in text
+            assert cls.example in text
+
+    @pytest.mark.parametrize("key", sorted(TRIGGERS))
+    def test_every_trigger_example_is_valid(self, tmp_path, key):
+        path = one_automation(tmp_path, f"name: A, when: {{{TRIGGERS[key].example}}}, then: {{reboot: true}}, "
+                                        "targets: {organization: true}")
+
+        assert load_config(path).automations[0].trigger.key == key
+
+    @pytest.mark.parametrize("key", sorted(TASKS))
+    def test_every_task_example_is_valid(self, tmp_path, key):
+        path = one_automation(tmp_path, f"name: A, then: {{{TASKS[key].example}}}, targets: {{organization: true}}")
+
+        assert load_config(path).automations[0].tasks[0].key == key
+
+    def test_file_examples_are_valid(self, tmp_path):
+        """The FILE section's examples, put together, make a valid file."""
+        path = write_config(tmp_path, """
+            interval: 15
+            device_limit: {actions: 5, minutes: 10}
+            automations:
+              - name: Battery alert
+                enabled: false
+                when: {battery_below: 20}
+                then: {reboot: true}
+                retry_after: 60
+                targets: {groups: [<group id>]}
+              - {name: B, then: {reboot: true}, targets: {organization: true}}
+        """)
+
+        assert load_config(path).disabled == ("Battery alert",)
+
+    def test_needs_no_token(self, monkeypatch, capsys):
+        monkeypatch.setattr(cli, "ABXR_API_TOKEN", None)
+        monkeypatch.setattr(sys, "argv", ["abxr-cli", "automations", "reference"])
+
+        cli.main()
+
+        assert capsys.readouterr().out.startswith("An automations file is YAML.")

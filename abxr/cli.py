@@ -31,6 +31,15 @@ ABXR_API_URL = os.environ.get("ABXR_API_URL", "https://api.xrdm.app")
 ABXR_API_TOKEN = os.environ.get("ABXR_API_TOKEN") or os.environ.get("ARBORXR_ACCESS_TOKEN")
 
 
+def _works_without_token(args):
+    """Commands that never call the API."""
+    if args.command != "automations":
+        return False
+    if args.automations_command == AutomationsCommands.REFERENCE.value:
+        return True
+    return args.automations_command == AutomationsCommands.VALIDATE.value and not args.check_groups
+
+
 def main():
     parser = argparse.ArgumentParser(description=f'%(prog)s {version}')
     parser.add_argument("-u", "--url", help="API Base URL", type=str, default=ABXR_API_URL)
@@ -443,7 +452,13 @@ def main():
     automations_run_parser.add_argument("config", help="Path to the automations YAML file", type=str)
     automations_run_parser.add_argument("--interval", help="Seconds between checks; overrides the file's interval (default 15, at least 5)", type=int)
     automations_run_parser.add_argument("--once", help="Check once and exit", action="store_true")
-    automations_run_parser.add_argument("--dry-run", "--dry_run", help="Log what would be launched without launching anything", action="store_true", dest="dry_run")
+    automations_run_parser.add_argument("--dry-run", "--dry_run", help="Log what would be done without doing anything", action="store_true", dest="dry_run")
+
+    automations_validate_parser = automations_subparsers.add_parser(AutomationsCommands.VALIDATE.value, help="Check an automations file and summarize it, without an API token")
+    automations_validate_parser.add_argument("config", help="Path to the automations YAML file", type=str)
+    automations_validate_parser.add_argument("--check-groups", "--check_groups", help="Also check the file's group IDs exist in your organization (needs an API token)", action="store_true", dest="check_groups")
+
+    automations_subparsers.add_parser(AutomationsCommands.REFERENCE.value, help="Show the triggers, tasks and settings an automations file can use")
 
     args = parser.parse_args()
 
@@ -451,7 +466,7 @@ def main():
         print("API URL is required")
         exit(1)
 
-    if args.token is None:
+    if args.token is None and not _works_without_token(args):
         print("API Token is required. Please set the ABXR_API_TOKEN environment variable or use the --token command line param.")
         exit(1)
 

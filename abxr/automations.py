@@ -20,6 +20,8 @@ Two ways to run a file:
   fire once for each device, the first time it was seen online.
 """
 
+import sys
+import textwrap
 import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
@@ -38,6 +40,8 @@ from abxr.groups import GroupsService
 
 class Commands(Enum):
     RUN = "run"
+    VALIDATE = "validate"
+    REFERENCE = "reference"
 
 
 DEFAULT_INTERVAL_SEC = 15
@@ -106,109 +110,178 @@ class AutomationsFile:
     automations: list
     action_limit: int = DEVICE_ACTION_LIMIT
     action_window_sec: int = DEVICE_ACTION_WINDOW_SEC
+    disabled: tuple = ()   # names of the automations turned off with enabled: false
 
 
 def validate_interval(value, where):
     return automation_config.whole_number(value, where, minimum=MIN_INTERVAL_SEC)
 
 
-def load_config(path):
-    """Read and validate an automations file.
+class ConfigError(ValueError):
+    """Every problem found in an automations file. With one, the message is that problem; with several, a list."""
 
-    Returns an AutomationsFile with the enabled automations. Raises ValueError naming the file and the problem, so
-    a typo stops the run instead of quietly matching nothing.
+    def __init__(self, path, problems):
+        self.path = path
+        self.problems = list(problems)
+        if len(self.problems) == 1:
+            message = self.problems[0]
+        else:
+            items = "\n".join(f"  - {self.without_path(problem)}" for problem in self.problems)
+            message = f"{path}: {len(self.problems)} problems:\n{items}"
+        super().__init__(message)
+
+    def without_path(self, problem):
+        prefix = f"{self.path}: "
+        return problem[len(prefix):] if problem.startswith(prefix) else problem
+
+
+class _Problems:
+    """Collects the problems found while reading a file, so one run of a check reports all of them."""
+
+    def __init__(self):
+        self.found = []
+
+    def check(self, read, default=None):
+        """Return read(), or default after noting its ValueError."""
+        try:
+            return read()
+        except ValueError as e:
+            self.found.append(str(e))
+            return default
+
+    def add(self, problem):
+        self.found.append(problem)
+
+
+def load_config(path):
+    """Read and check an automations file.
+
+    Returns an AutomationsFile with the enabled automations. Raises ConfigError listing every problem found, each
+    naming its place in the file, so a typo stops the run instead of quietly matching nothing.
     """
     try:
         with open(path) as f:
             config = yaml.safe_load(f)
     except OSError as e:
-        raise ValueError(f"{path}: {e.strerror}")
+        raise ConfigError(path, [f"{path}: {e.strerror}"])
     except yaml.YAMLError as e:
-        raise ValueError(f"{path}: not valid YAML: {e}")
+        raise ConfigError(path, [f"{path}: not valid YAML: {e}"])
 
-    config = automation_config.mapping(config, path, required=('automations',), optional=('interval', 'device_limit'))
-    interval = validate_interval(config.get('interval', DEFAULT_INTERVAL_SEC), f"{path}: interval")
+    problems = _Problems()
+    if not isinstance(config, dict):
+        raise ConfigError(path, [f"{path}: expected a mapping"])
+    problems.check(lambda: automation_config.mapping(config, path, required=('automations',),
+                                                     optional=('interval', 'device_limit')))
 
-    device_limit = automation_config.mapping(config.get('device_limit', {}), f"{path}: device_limit",
-                                             optional=('actions', 'minutes'))
-    action_limit = automation_config.whole_number(device_limit.get('actions', DEVICE_ACTION_LIMIT),
-                                                  f"{path}: device_limit: actions", minimum=1)
-    window_minutes = automation_config.whole_number(device_limit.get('minutes', DEVICE_ACTION_WINDOW_SEC // 60),
-                                                    f"{path}: device_limit: minutes", minimum=1)
+    interval = problems.check(lambda: validate_interval(config.get('interval', DEFAULT_INTERVAL_SEC),
+                                                        f"{path}: interval"), DEFAULT_INTERVAL_SEC)
+    device_limit = problems.check(lambda: automation_config.mapping(config.get('device_limit', {}),
+                                                                    f"{path}: device_limit",
+                                                                    optional=('actions', 'minutes')), {})
+    action_limit = problems.check(lambda: automation_config.whole_number(
+        device_limit.get('actions', DEVICE_ACTION_LIMIT), f"{path}: device_limit: actions", minimum=1),
+        DEVICE_ACTION_LIMIT)
+    window_minutes = problems.check(lambda: automation_config.whole_number(
+        device_limit.get('minutes', DEVICE_ACTION_WINDOW_SEC // 60), f"{path}: device_limit: minutes", minimum=1),
+        DEVICE_ACTION_WINDOW_SEC // 60)
 
-    entries = config['automations']
+    entries = config.get('automations')
     if not isinstance(entries, list) or not entries:
-        raise ValueError(f"{path}: automations: expected a non-empty list")
+        if 'automations' in config:
+            problems.add(f"{path}: automations: expected a non-empty list")
+        raise ConfigError(path, problems.found)
 
     automations = []
+    disabled = []
     names = set()
     for number, entry in enumerate(entries, start=1):
-        where = f"{path}: automation {number}"
-        if isinstance(entry, dict) and isinstance(entry.get('name'), str) and entry['name'].strip():
-            where = f"{path}: automation '{entry['name'].strip()}'"
-        entry = automation_config.mapping(entry, where, required=('name', 'then', 'targets'),
-                                          optional=('enabled', 'when', 'retry_after'))
-        name = automation_config.text(entry['name'], f"{where}: name")
-        if name in names:
-            raise ValueError(f"{where}: another automation has the same name")
-        names.add(name)
+        automation, enabled = _load_automation(entry, number, path, names, problems)
+        if automation is not None:
+            (automations if enabled else disabled).append(automation)
 
-        enabled = automation_config.boolean(entry.get('enabled', True), f"{where}: enabled")
-
-        if 'when' not in entry:
-            trigger = Always()
-        elif entry['when'] is None:
-            raise ValueError(f"{where}: when: is empty; to act on every targeted device, leave when: out")
-        else:
-            triggers = automation_config.all_of(entry['when'], TRIGGERS, f"{where}: when", "trigger")
-            trigger = triggers[0] if len(triggers) == 1 else AllOf(tuple(triggers))
-
-        then = entry['then']
-        if isinstance(then, list):
-            if not then:
-                raise ValueError(f"{where}: then: expected a task, or a list of tasks")
-            tasks = tuple(automation_config.one_of(item, TASKS, f"{where}: then: task {number}", "task")
-                          for number, item in enumerate(then, start=1))
-        else:
-            tasks = (automation_config.one_of(then, TASKS, f"{where}: then", "task"),)
-
-        retry_after = None
-        if 'retry_after' in entry:
-            retry_after = automation_config.whole_number(entry['retry_after'], f"{where}: retry_after",
-                                                         minimum=MIN_RETRY_AFTER_SEC)
-            if isinstance(trigger, Always):
-                raise ValueError(f"{where}: retry_after needs a when: to know whether the task took effect")
-
-        targets = automation_config.mapping(entry['targets'], f"{where}: targets",
-                                            optional=('organization', 'groups', 'devices'))
-        organization = automation_config.boolean(targets.get('organization', False),
-                                                 f"{where}: targets: organization")
-        group_ids = (automation_config.ids(targets['groups'], f"{where}: targets: groups")
-                     if 'groups' in targets else frozenset())
-        device_ids = (automation_config.ids(targets['devices'], f"{where}: targets: devices")
-                      if 'devices' in targets else frozenset())
-        if organization and (group_ids or device_ids):
-            raise ValueError(f"{where}: targets: organization: true already covers every device; "
-                             f"leave out groups and devices")
-        if not (organization or group_ids or device_ids):
-            raise ValueError(f"{where}: targets: give organization: true, groups or devices")
-
-        if enabled:
-            automations.append(Automation(
-                name=name,
-                trigger=trigger,
-                tasks=tasks,
-                organization=organization,
-                group_ids=group_ids,
-                device_ids=device_ids,
-                retry_after=retry_after,
-            ))
-
-    if not automations:
-        raise ValueError(f"{path}: every automation is disabled")
+    if not problems.found and not automations:
+        problems.add(f"{path}: every automation is disabled")
+    if problems.found:
+        raise ConfigError(path, problems.found)
 
     return AutomationsFile(interval=interval, automations=automations, action_limit=action_limit,
-                           action_window_sec=window_minutes * 60)
+                           action_window_sec=window_minutes * 60,
+                           disabled=tuple(automation.name for automation in disabled))
+
+
+def _load_automation(entry, number, path, names, problems):
+    """Check one automation, noting every problem with it. Returns (the Automation or None, whether enabled)."""
+    where = f"{path}: automation {number}"
+    if not isinstance(entry, dict):
+        problems.add(f"{where}: expected a mapping")
+        return None, False
+    if isinstance(entry.get('name'), str) and entry['name'].strip():
+        where = f"{path}: automation '{entry['name'].strip()}'"
+
+    found_before = len(problems.found)
+    problems.check(lambda: automation_config.mapping(entry, where, required=('name', 'then', 'targets'),
+                                                     optional=('enabled', 'when', 'retry_after')))
+
+    name = None
+    if 'name' in entry:
+        name = problems.check(lambda: automation_config.text(entry['name'], f"{where}: name"))
+        if name is not None:
+            if name in names:
+                problems.add(f"{where}: another automation has the same name")
+            names.add(name)
+
+    enabled = problems.check(lambda: automation_config.boolean(entry.get('enabled', True), f"{where}: enabled"), True)
+
+    trigger = None
+    if 'when' not in entry:
+        trigger = Always()
+    elif entry['when'] is None:
+        problems.add(f"{where}: when: is empty; to act on every targeted device, leave when: out")
+    else:
+        triggers = problems.check(lambda: automation_config.all_of(entry['when'], TRIGGERS, f"{where}: when",
+                                                                   "trigger"))
+        if triggers:
+            trigger = triggers[0] if len(triggers) == 1 else AllOf(tuple(triggers))
+
+    tasks = problems.check(lambda: _load_tasks(entry['then'], f"{where}: then")) if 'then' in entry else None
+
+    retry_after = None
+    if 'retry_after' in entry:
+        retry_after = problems.check(lambda: automation_config.whole_number(
+            entry['retry_after'], f"{where}: retry_after", minimum=MIN_RETRY_AFTER_SEC))
+        if isinstance(trigger, Always):
+            problems.add(f"{where}: retry_after needs a when: to know whether the task took effect")
+
+    targets = problems.check(lambda: _load_targets(entry['targets'], f"{where}: targets")) \
+        if 'targets' in entry else None
+
+    if len(problems.found) > found_before:
+        return None, enabled
+    organization, group_ids, device_ids = targets
+    return Automation(name=name, trigger=trigger, tasks=tasks, organization=organization, group_ids=group_ids,
+                      device_ids=device_ids, retry_after=retry_after), enabled
+
+
+def _load_tasks(then, where):
+    if isinstance(then, list):
+        if not then:
+            raise ValueError(f"{where}: expected a task, or a list of tasks")
+        return tuple(automation_config.one_of(item, TASKS, f"{where}: task {number}", "task")
+                     for number, item in enumerate(then, start=1))
+    return (automation_config.one_of(then, TASKS, where, "task"),)
+
+
+def _load_targets(targets, where):
+    """Returns (organization, group IDs, device IDs)."""
+    targets = automation_config.mapping(targets, where, optional=('organization', 'groups', 'devices'))
+    organization = automation_config.boolean(targets.get('organization', False), f"{where}: organization")
+    group_ids = automation_config.ids(targets['groups'], f"{where}: groups") if 'groups' in targets else frozenset()
+    device_ids = automation_config.ids(targets['devices'], f"{where}: devices") if 'devices' in targets else frozenset()
+    if organization and (group_ids or device_ids):
+        raise ValueError(f"{where}: organization: true already covers every device; leave out groups and devices")
+    if not (organization or group_ids or device_ids):
+        raise ValueError(f"{where}: give organization: true, groups or devices")
+    return organization, group_ids, device_ids
 
 
 def check_can_loop(automations):
@@ -226,14 +299,19 @@ def check_can_loop(automations):
                          f"such as cron or CI, so each run acts on every targeted device.")
 
 
+def missing_groups(automations, groups):
+    """A problem for each automation that names groups the organization doesn't have."""
+    known = {group['id'] for group in groups}
+    return [f"automation '{automation.name}': group(s) not found in this organization: {', '.join(missing)}"
+            for automation in automations
+            for missing in [sorted(automation.group_ids - known)] if missing]
+
+
 def check_groups_exist(automations, groups):
     """Raise if an automation names a group the organization does not have."""
-    known = {group['id'] for group in groups}
-    for automation in automations:
-        missing = sorted(automation.group_ids - known)
-        if missing:
-            raise ValueError(f"automation '{automation.name}': group(s) not found in this organization: "
-                             f"{', '.join(missing)}")
+    problems = missing_groups(automations, groups)
+    if problems:
+        raise ValueError("\n".join(problems))
 
 
 # --- Engine ------------------------------------------------------------------------------------------------------
@@ -435,6 +513,53 @@ class AutomationEngine:
                           f"so never matched: {', '.join(missing)}")
 
 
+# --- Reference -----------------------------------------------------------------------------------------------------
+
+_FILE_REFERENCE = [
+    ("interval: 15", "Seconds between checks in a long-running run. Default 15, at least 5."),
+    ("device_limit: {actions: 5, minutes: 10}",
+     "Act on any one device at most this often; a firing counts once however many tasks it does. "
+     "Default 5 in 10 minutes."),
+    ("automations:", "The list of automations. Each one has:"),
+    ("  - name: Battery alert", "Unique; shown in the log."),
+    ("    enabled: false", "Optional. Turns the automation off."),
+    ("    when: {battery_below: 20}",
+     "Optional. One or more triggers (below), which must all hold. Without when:, the tasks are done on every "
+     "targeted device each run, which needs --once."),
+    ("    then: {reboot: true}", "One task (below), or a list of them done in order: [{...}, {...}]."),
+    ("    retry_after: 60",
+     "Optional. Do the tasks again if the trigger still holds this many seconds later (at least 15)."),
+    ("    targets: {groups: [<group id>]}",
+     "organization: true, or groups (each with its subgroups) and/or devices, by ID."),
+]
+
+
+def _reference_rows(rows, key_width, width=110):
+    lines = []
+    for key, text in rows:
+        wrapped = textwrap.wrap(text, width=width - key_width - 4)
+        if len(key) > key_width:
+            lines.append(f"  {key}")
+            lines.extend(f"  {'':{key_width}}  {line}" for line in wrapped)
+        else:
+            lines.append(f"  {key:{key_width}}  {wrapped[0]}")
+            lines.extend(f"  {'':{key_width}}  {line}" for line in wrapped[1:])
+    return lines
+
+
+def reference_text():
+    """What an automations file can contain, built from the registered triggers and tasks."""
+    lines = ["An automations file is YAML. Check one with: abxr-cli automations validate <file>", "", "FILE"]
+    lines += _reference_rows(_FILE_REFERENCE, key_width=35)
+    for title, part, registry in (("TRIGGERS (when:)", "when", TRIGGERS), ("TASKS (then:)", "then", TASKS)):
+        lines += ["", title]
+        for key in sorted(registry):
+            cls = registry[key]
+            lines += _reference_rows([(key, cls.summary)], key_width=22)
+            lines.append(f"  {'':22}  {part}: {{{cls.example}}}")
+    return "\n".join(lines)
+
+
 # --- Command -----------------------------------------------------------------------------------------------------
 
 def _log(message):
@@ -477,3 +602,43 @@ class CommandHandler:
                 engine.run(interval, once=self.args.once)
             except KeyboardInterrupt:
                 _log("Stopped.")
+
+        elif self.args.automations_command == Commands.VALIDATE.value:
+            self.validate()
+
+        elif self.args.automations_command == Commands.REFERENCE.value:
+            print(reference_text())
+
+    def validate(self):
+        """Check a file without running it: print every problem and exit 1, or summarize what it will do."""
+        path = self.args.config
+        try:
+            config = load_config(path)
+        except ConfigError as e:
+            print(f"{path}: {_count(len(e.problems), 'problem')}")
+            for problem in e.problems:
+                print(f"  - {e.without_path(problem)}")
+            sys.exit(1)
+
+        targets_groups = any(automation.group_ids for automation in config.automations)
+        if self.args.check_groups and targets_groups:
+            groups = GroupsService(self.args.url, self.args.token).get_all_groups()
+            problems = missing_groups(config.automations, groups)
+            if problems:
+                print(f"{path}: {_count(len(problems), 'problem')}")
+                for problem in problems:
+                    print(f"  - {problem}")
+                sys.exit(1)
+
+        print(f"{path} is valid: {_count(len(config.automations), 'automation')}, checked every "
+              f"{config.interval} seconds when running long")
+        for automation in config.automations:
+            note = " (only with --once)" if isinstance(automation.trigger, Always) else ""
+            print(f"  {automation.name}: {automation.describe()}{note}")
+        if config.disabled:
+            print(f"Turned off with enabled: false: {', '.join(config.disabled)}")
+        if (config.action_limit, config.action_window_sec) != (DEVICE_ACTION_LIMIT, DEVICE_ACTION_WINDOW_SEC):
+            print(f"Device limit: {_count(config.action_limit, 'action')} per device in "
+                  f"{_count(config.action_window_sec // 60, 'minute')}")
+        if targets_groups and not self.args.check_groups:
+            print("Group IDs weren't checked against your organization; add --check-groups (needs an API token).")

@@ -14,6 +14,8 @@ To add a task:
     @task("launch_video")                   # the key under `then:`
     @dataclass(frozen=True)
     class LaunchVideo(Task):
+        summary = "Launches a video, by ID."                       # for `automations reference`
+        example = "launch_video: <video id>"                       # checked by the tests
         video_id: str
 
         @classmethod
@@ -26,7 +28,8 @@ To add a task:
         def describe(self):                  # for the startup summary and the log
             return f"launch video {self.video_id}"
 
-Options a task accepts besides its own key go in `options` and arrive in `from_config`, as `quit_current_app` does
+`summary` and `example` show it in `abxr-cli automations reference`; the tests load every example. Options a
+task accepts besides its own key go in `options` and arrive in `from_config`, as `quit_current_app` does
 for `launch_app`. Add tests in tests/test_automations.py and a line for it in the README's automations section.
 """
 
@@ -65,6 +68,8 @@ class TaskContext:
 class Task:
     key = None
     options = ()
+    summary = None   # one line for `automations reference`
+    example = None   # the task as it's written under then:, for `automations reference`
 
     @classmethod
     def from_config(cls, value, options, where):
@@ -101,6 +106,9 @@ def _names(value, where):
 @dataclass(frozen=True)
 class LaunchApp(Task):
     """Launches an app by package name. The API refuses in ArborXR Kiosk Mode."""
+    summary = ("Launches an app by package name. quit_current_app: true closes the current app first. Refused in "
+               "ArborXR Kiosk Mode.")
+    example = "launch_app: com.acme.companion, quit_current_app: true"
     options = ("quit_current_app",)
 
     package: str
@@ -125,6 +133,8 @@ class LaunchApp(Task):
 @dataclass(frozen=True)
 class ClearAppData(Task):
     """Clears an app's data, by package name. Needs the organization's Wipe App Data feature."""
+    summary = "Clears an app's data, by package name. Needs the organization's Wipe App Data feature."
+    example = "clear_app_data: com.acme.trainer"
     package: str
 
     @classmethod
@@ -142,6 +152,8 @@ class ClearAppData(Task):
 @dataclass(frozen=True)
 class Reboot(Task):
     """Reboots the device. Written `reboot: true`."""
+    summary = "Reboots the device."
+    example = "reboot: true"
 
     @classmethod
     def from_config(cls, value, options, where):
@@ -159,6 +171,8 @@ class Reboot(Task):
 @dataclass(frozen=True)
 class Shutdown(Task):
     """Shuts the device down. Written `shutdown: true`."""
+    summary = "Shuts the device down."
+    example = "shutdown: true"
 
     @classmethod
     def from_config(cls, value, options, where):
@@ -176,6 +190,8 @@ class Shutdown(Task):
 @dataclass(frozen=True)
 class AddTags(Task):
     """Adds tags, by name, to the device. Written `add_tags: name` or `add_tags: [name, ...]`."""
+    summary = "Adds tags, by name: one, or a list."
+    example = "add_tags: [Room 4, Checked]"
     tags: tuple
 
     @classmethod
@@ -193,6 +209,8 @@ class AddTags(Task):
 @dataclass(frozen=True)
 class RemoveTags(Task):
     """Removes tags, by name, from the device. Written `remove_tags: name` or `remove_tags: [name, ...]`."""
+    summary = "Removes tags, by name: one, or a list."
+    example = "remove_tags: Needs reboot"
     tags: tuple
 
     @classmethod
@@ -210,6 +228,8 @@ class RemoveTags(Task):
 @dataclass(frozen=True)
 class AddReleaseChannel(Task):
     """Adds a release channel, by ID, to the device, so its app version is installed."""
+    summary = "Adds a release channel, by ID, so its app version is installed."
+    example = "add_release_channel: 9451f229-1833-4327-a708-e8a2a5c8d377"
     release_channel_id: str
 
     @classmethod
@@ -227,6 +247,8 @@ class AddReleaseChannel(Task):
 @dataclass(frozen=True)
 class RemoveReleaseChannel(Task):
     """Removes a release channel, by ID, from the device."""
+    summary = "Removes a release channel, by ID."
+    example = "remove_release_channel: 9451f229-1833-4327-a708-e8a2a5c8d377"
     release_channel_id: str
 
     @classmethod
@@ -261,6 +283,9 @@ class Webhook(Task):
     name, serialNumber and group) and `occurredAt`. Webhook URLs usually contain a secret, so only the host is
     ever logged.
     """
+    summary = ("POSTs JSON about the device and what happened to a URL, such as a Slack incoming webhook. The ArborXR "
+               "token is never sent, and only the host is logged.")
+    example = "webhook: 'https://hooks.slack.com/services/T000/B000/XXXX'"
     url: str
 
     @classmethod

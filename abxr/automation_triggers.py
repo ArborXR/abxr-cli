@@ -16,6 +16,8 @@ To add a trigger:
     @trigger("on_wifi")                     # the key under `when:`
     @dataclass(frozen=True)
     class OnWifi(Trigger):
+        summary = "The device is on a Wi-Fi network, by name."    # for `automations reference`
+        example = "on_wifi: School-WiFi"                           # checked by the tests
         ssid: str
 
         @classmethod
@@ -31,7 +33,8 @@ To add a trigger:
         def explain(self, device):           # for the log line when it fires
             return f"joined {self.ssid}"
 
-Options a trigger accepts besides its own key go in `options` and arrive in `from_config`. A trigger about a
+`summary` and `example` show it in `abxr-cli automations reference`; the tests load every example. Options a
+trigger accepts besides its own key go in `options` and arrive in `from_config`. A trigger about a
 device's connection or session, whose occurrence should end when the device goes offline, sets
 `resets_when_offline = True`. Add tests in tests/test_automations.py and a line for it in the README's automations
 section.
@@ -59,6 +62,8 @@ def trigger(key):
 class Trigger:
     key = None
     options = ()
+    summary = None   # one line for `automations reference`
+    example = None   # the trigger as it's written under when:, for `automations reference`
     # The engine leaves offline devices out, keeping what it knew about them. A trigger whose occurrences are about
     # being connected, such as comes_online, sets this so going offline ends the occurrence instead.
     resets_when_offline = False
@@ -98,6 +103,8 @@ def _running_app(device):
 @dataclass(frozen=True)
 class ForegroundApp(Trigger):
     """Holds while the app, by package name, is in the foreground. Each stay in the app is one occurrence."""
+    summary = "An app is in the foreground, by package name. Fires each time a device opens it."
+    example = "foreground_app: com.acme.trainer"
     package: str
 
     @classmethod
@@ -119,6 +126,9 @@ class ForegroundApp(Trigger):
 class NotInApp(Trigger):
     """Holds while a device's foreground app is known and isn't this one. Each time away from it is one
     occurrence, so pairing it with launch_app for the same package keeps devices in that app."""
+    summary = ("The foreground app is known and isn't this one. With launch_app for the same package, keeps "
+               "devices in an app.")
+    example = "not_in_app: com.acme.trainer"
     package: str
 
     @classmethod
@@ -140,6 +150,8 @@ class NotInApp(Trigger):
 @dataclass(frozen=True)
 class BatteryBelow(Trigger):
     """Holds while the battery is below a percentage. Each dip below it is one occurrence."""
+    summary = "The battery is below a percentage (1 to 100)."
+    example = "battery_below: 20"
     percent: int
 
     @classmethod
@@ -162,6 +174,8 @@ class BatteryBelow(Trigger):
 class Charging(Trigger):
     """`charging: true` holds while the device is charging, `charging: false` while it isn't. Each time it's put on
     (or taken off) charge is one occurrence."""
+    summary = "The device is charging (true) or isn't (false)."
+    example = "charging: true"
     charging: bool
 
     @classmethod
@@ -182,6 +196,8 @@ class Charging(Trigger):
 @dataclass(frozen=True)
 class StorageBelow(Trigger):
     """Holds while free storage is below a number of gigabytes (1,000,000,000 bytes each)."""
+    summary = "Free storage is below a number of gigabytes (1,000,000,000 bytes each)."
+    example = "storage_below_gb: 5"
     gigabytes: int
 
     @classmethod
@@ -204,6 +220,8 @@ class StorageBelow(Trigger):
 class HasTag(Trigger):
     """Holds while the device has the tag (matched exactly). Tagging a device in the portal can start an
     automation; pair it with remove_tags so it runs once per tagging."""
+    summary = "The device has a tag, matched exactly. With remove_tags, acts once each time someone tags a device."
+    example = "has_tag: Needs reboot"
     tag: str
 
     @classmethod
@@ -226,6 +244,8 @@ class ComesOnline(Trigger):
     """Holds while the device is online; each time it connects is one occurrence. Written `comes_online: true`.
 
     Devices already online at the first check count as coming online."""
+    summary = "The device is online. Fires each time it connects, including devices already online at the first check."
+    example = "comes_online: true"
     resets_when_offline = True
 
     @classmethod
@@ -249,6 +269,8 @@ class HeadsetWorn(Trigger):
     """`headset_worn: true` holds while the display is on, which on a Quest means someone is wearing it, and
     `headset_worn: false` while it's off. Each time it's put on (or taken off) is one occurrence, and going offline
     ends one."""
+    summary = "The display is on (true; on a Quest, someone is wearing it) or off (false)."
+    example = "headset_worn: true"
     worn: bool
     resets_when_offline = True
 
