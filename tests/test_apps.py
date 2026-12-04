@@ -157,6 +157,52 @@ class TestAppUpload:
         assert result == {"id": "v1"}
         assert svc.client.get.call_count == 3
 
+    def _mock_upload_calls(self, svc):
+        svc.client.post.side_effect = [
+            make_response({"versionId": "v1", "uploadId": "u1", "key": "k1"}),
+            make_response([{"partNumber": 1, "presignedUrl": "https://s3/1"}]),
+            make_response({"id": "v1"}),
+        ]
+        svc.client.put.return_value = make_response({}, headers={"ETag": '"e1"'})
+
+    def test_wait_raises_when_still_processing_at_wait_time(self, mocker):
+        """--wait must fail, not report success, when the version never becomes available."""
+        self._setup_fake_file(mocker)
+        svc = _service(mocker)
+        self._mock_upload_calls(svc)
+        svc.client.get.return_value = make_response({
+            "data": [{"id": "v1", "status": "uploaded"}],
+        })
+        sleep = mocker.patch("abxr.apps.time.sleep")
+
+        with pytest.raises(TimeoutError, match=r"v1.*still processing.*'uploaded'.*after 3 seconds"):
+            svc.upload_file(
+                "app-1", "/fake/path.apk", "1.0.0", "notes",
+                silent=True, wait=True, max_wait_time_sec=3,
+            )
+
+        assert sleep.call_count == 3
+        # polled at t=0,1,2 and once more at the 3-second limit
+        assert svc.client.get.call_count == 4
+
+    def test_wait_time_zero_waits_with_no_limit(self, mocker):
+        self._setup_fake_file(mocker)
+        svc = _service(mocker)
+        self._mock_upload_calls(svc)
+        svc.client.get.side_effect = (
+            [make_response({"data": [{"id": "v1", "status": "uploaded"}]})] * 100
+            + [make_response({"data": [{"id": "v1", "status": "available"}]})]
+        )
+        mocker.patch("abxr.apps.time.sleep")
+
+        result = svc.upload_file(
+            "app-1", "/fake/path.apk", "1.0.0", "notes",
+            silent=True, wait=True, max_wait_time_sec=0,
+        )
+
+        assert result == {"id": "v1"}
+        assert svc.client.get.call_count == 101
+
     def test_wait_false_skips_status_polling(self, mocker):
         self._setup_fake_file(mocker)
         svc = _service(mocker)

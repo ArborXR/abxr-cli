@@ -84,8 +84,8 @@ def main():
     create_version_parser.add_argument("filename", help="Local path of the APK/ZIP (apk+obb) to upload", type=str)
     create_version_parser.add_argument("--version_number", help="Version Number (Uploaded APK can override this value)", type=str)
     create_version_parser.add_argument("-n", "--notes", help="Release Notes", type=str)
-    create_version_parser.add_argument("-w", "--wait", help="Wait for the upload to complete", action="store_true")
-    create_version_parser.add_argument("--wait_time", help="Maximum wait time in seconds for the upload to complete processing", type=int, default=60)
+    create_version_parser.add_argument("-w", "--wait", help="Wait until the server has finished processing the upload; exits with an error if it is still processing after --wait_time", action="store_true")
+    create_version_parser.add_argument("--wait_time", help="Maximum wait time in seconds for the upload to complete processing (0 waits with no limit)", type=int, default=60)
 
     # Release channel options (mutually exclusive)
     release_channel_group = create_version_parser.add_mutually_exclusive_group()
