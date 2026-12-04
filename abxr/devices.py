@@ -183,7 +183,7 @@ class DevicesService(ApiService):
         response = self.client.post(url, json=data, headers=self.headers)
         response.raise_for_status()
 
-        return response.json()
+        return self._parse_response(response)
 
     def attach_tags_to_device(self, device_id, tags):
         url = self._url('devices', device_id, 'tags', 'attach')
