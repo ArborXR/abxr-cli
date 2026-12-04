@@ -172,11 +172,11 @@ class DevicesService(ApiService):
 
         return self._parse_response(response)
 
-    def migrate_device_to_org(self, device_id, new_organization_slug, new_organization_token, new_organization_group_id):
+    def migrate_device_to_org(self, device_id, new_organization_slug, new_organization_group_id=None):
+        """Move a device to another organization the token's user belongs to, optionally into one of its groups."""
         url = self._url('devices', device_id, 'migrate', new_organization_slug)
 
         data = {
-            'targetOrganizationToken': new_organization_token,
             'groupId': new_organization_group_id
         }
 
@@ -268,4 +268,4 @@ class CommandHandler:
             self.service.remove_video_from_device(self.args.device_id, self.args.video_id)
 
         elif self.args.devices_command == Commands.MIGRATE_TO_ORG:
-            self.service.migrate_device_to_org(self.args.device_id, self.args.new_organization_slug, self.args.new_organization_token, self.args.new_organization_group_id)
+            self.service.migrate_device_to_org(self.args.device_id, self.args.new_organization_slug, self.args.new_organization_group_id)

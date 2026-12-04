@@ -98,16 +98,13 @@ def test_factory_reset(mocker):
 
 def test_migrate_to_org(mocker):
     svc = _service(mocker)
-    svc.client.post.return_value = make_response({"status": "ok"})
+    svc.client.post.return_value = make_response(status_code=204, content=b"")
 
-    svc.migrate_device_to_org("d1", "target-org", "target-token", "group-1")
+    assert svc.migrate_device_to_org("d1", "target-org", "group-1") is None
 
     args, kwargs = svc.client.post.call_args
     assert args[0] == "https://api.xrdm.app/api/v3/devices/d1/migrate/target-org"
-    assert kwargs["json"] == {
-        "targetOrganizationToken": "target-token",
-        "groupId": "group-1",
-    }
+    assert kwargs["json"] == {"groupId": "group-1"}
 
 
 @pytest.mark.parametrize("method, action", [("attach_tags_to_device", "attach"), ("detach_tags_from_device", "detach")])
