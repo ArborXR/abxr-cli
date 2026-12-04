@@ -77,7 +77,7 @@ class DevicesService(ApiService):
         return self._parse_response(response)
 
     def shutdown_device(self, device_id):
-        url = self._url('devices', device_id, 'shutdown')
+        url = self._url('devices', device_id, 'shut-down')
 
         response = self.client.post(url, headers=self.headers)
         response.raise_for_status()

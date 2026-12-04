@@ -70,6 +70,18 @@ def test_reboot_device(mocker):
     )
 
 
+def test_shutdown_device(mocker):
+    svc = _service(mocker)
+    svc.client.post.return_value = make_response({}, content=b"")
+
+    svc.shutdown_device("d1")
+
+    svc.client.post.assert_called_once_with(
+        "https://api.xrdm.app/api/v3/devices/d1/shut-down",
+        headers=svc.headers,
+    )
+
+
 def test_factory_reset(mocker):
     svc = _service(mocker)
     svc.client.post.return_value = make_response({}, content=b"")
