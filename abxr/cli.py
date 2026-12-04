@@ -358,7 +358,7 @@ def main():
     videos_detail_parser.add_argument("video_id", help="ID of the video", type=str)
 
     # Update Video
-    videos_update_parser = videos_subparsers.add_parser(VideosCommands.UPDATE, help="Update the properties of a video")
+    videos_update_parser = videos_subparsers.add_parser(VideosCommands.UPDATE.value, help="Update the properties of a video; properties not given keep their current value")
     videos_update_parser.add_argument("video_id", help="ID of the video", type=str)
     videos_update_parser.add_argument("--name", help="Name of the video", type=str)
     videos_update_parser.add_argument("--description", help="Description of the video", type=str)
@@ -367,7 +367,7 @@ def main():
     videos_update_parser.add_argument("--video_display", help="Display of the video", type=str, choices=["Stereoscopic", "Monoscopic"])
     videos_update_parser.add_argument("--video_packing", help="Packing of the video", type=str, choices=["TOP_BOTTOM", "LEFT_RIGHT"])
     videos_update_parser.add_argument("--audio_encoding", help="Audio Encoding", type=str, choices=["UNKNOWN", "MONO", "STEREO", "TBE_8", "TBE_8_2", "TBE_6", "TBE_6_2", "TBE_4", "TBE_4_2", "TBE_8_PAIR_0", "TBE_8_PAIR_1", "TBE_8_PAIR_2", "TBE_8_PAIR_3", "TBE_CHANNEL_0", "TBE_CHANNEL_1", "TBE_CHANNEL_2", "TBE_CHANNEL_3", "TBE_CHANNEL_4", "TBE_CHANNEL_5", "TBE_CHANNEL_6", "TBE_CHANNEL_7", "HEADLOCKED_STEREO", "HEADLOCKED_CHANNEL_0", "HEADLOCKED_CHANNEL_1", "AMBIX_4", "AMBIX_4_2", "AMBIX_9", "AMBIX_9_2", "AMBIX_16", "AMBIX_16_2"])
-    videos_update_parser.add_argument("--tags", help="Tags to add to the video", type=list)
+    videos_update_parser.add_argument("--tags", help="The video's tags, replacing its current ones; give --tags alone to remove them all", nargs="*")
 
     # Upload New Video
     videos_upload_parser = videos_subparsers.add_parser(VideosCommands.UPLOAD.value, help="Upload a new video")
@@ -376,17 +376,17 @@ def main():
     videos_upload_parser.add_argument("--video_mapping", help="Mapping of the video", type=str, choices=["EQUIRECTANGULAR", "CUBEMAP"])
     videos_upload_parser.add_argument("--video_display", help="Display of the video", type=str, choices=["Stereoscopic", "Monoscopic"])
     videos_upload_parser.add_argument("--video_packing", help="Packing of the video", type=str, choices=["TOP_BOTTOM", "LEFT_RIGHT"])
-    videos_upload_parser.add_argument("--audio_encoding", help="Audio Encoding", type=str, choices=["UNKNOWN", "MONO", "STEREO", "TBE_8", "TBE_8_2", "TBE_6", "TBE_6_2", "TBE_4", "TBE_4_2", "TBE_8_PAIR_0", "TBE_8_PAIR_1", "TBE_8_PAIR_2", "TBE_8_PAIR_3", "TBE_CHANNEL_0", "TBE_CHANNEL_1", "TBE_CHANNEL_2", "TBE_CHANNEL_3", "TBE_CHANNEL_4", "TBE_CHANNEL_5", "TBE_CHANNEL_6", "TBE_CHANNEL_7", "HEADLOCKED_STEREO", "HEADLOCKED_CHANNEL_0", "HEADLOCKED_CHANNEL_1", "AMBIX_4", "AMBIX_4_2", "AMBIX_9", "AMBIX_9_2", "AMBIX_16", "AMBIX_16_2"])
+    videos_upload_parser.add_argument("--audio_encoding", help="Audio Encoding", type=str, choices=["UNKNOWN", "MONO", "STEREO", "TBE_8", "TBE_8_2", "TBE_6", "TBE_6_2", "TBE_4", "TBE_4_2", "TBE_8_PAIR_0", "TBE_8_PAIR_1", "TBE_8_PAIR_2", "TBE_8_PAIR_3", "TBE_CHANNEL_0", "TBE_CHANNEL_1", "TBE_CHANNEL_2", "TBE_CHANNEL_3", "TBE_CHANNEL_4", "TBE_CHANNEL_5", "TBE_CHANNEL_6", "TBE_CHANNEL_7", "HEADLOCKED_STEREO", "HEADLOCKED_CHANNEL_0", "HEADLOCKED_CHANNEL_1", "AMBIX_4", "AMBIX_4_2", "AMBIX_9", "AMBIX_9_2", "AMBIX_16", "AMBIX_16_2"], required=True)
 
     # Attach Tags to a video
     videos_attach_tags_parser = videos_subparsers.add_parser(VideosCommands.ATTACH_TAGS.value, help="Attach tags to a video")
     videos_attach_tags_parser.add_argument("video_id", help="ID of the video", type=str)
-    videos_attach_tags_parser.add_argument("--tags", help="Tags to add to the video", type=list, required=True)
+    videos_attach_tags_parser.add_argument("--tags", help="Tags to add to the video", nargs="+", required=True)
 
     # Detach Tags from a video
-    videos_detach_tags_parser = videos_subparsers.add_parser(VideosCommands.DETACH_TAGS, help="Detach tags from a video")
+    videos_detach_tags_parser = videos_subparsers.add_parser(VideosCommands.DETACH_TAGS.value, help="Detach tags from a video")
     videos_detach_tags_parser.add_argument("video_id", help="ID of the video", type=str)
-    videos_detach_tags_parser.add_argument("--tags", help="Tags to remove from the video", type=list, required=True)
+    videos_detach_tags_parser.add_argument("--tags", help="Tags to remove from the video", nargs="+", required=True)
 
     # App Bundles
     app_bundles_parser = subparsers.add_parser("app_bundles", help="App Bundles command")
