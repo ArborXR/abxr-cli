@@ -19,7 +19,8 @@ dependencies = [
 [project.optional-dependencies]
 test = [
     "pytest",
-    "pytest-mock"
+    "pytest-mock",
+    "pytest-cov"
 ]
 
 [project.scripts]

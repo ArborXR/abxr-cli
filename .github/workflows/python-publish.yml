@@ -6,7 +6,14 @@ on:
       - 'v*'  # Triggers only on version tags, e.g., v1.0.0
 
 jobs:
+  tests:
+    # The tagged commit must pass the tests and package checks before anything is published.
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
   build:
+    needs: tests
     runs-on: ubuntu-24.04
 
     steps:
