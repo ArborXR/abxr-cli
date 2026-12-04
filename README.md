@@ -335,15 +335,18 @@ Automations run inside the CLI using the public API, so an automation only does 
 
 ```yaml
 interval: 15                       # seconds between checks (default 15, at least 5)
+device_limit:                      # optional: act on any one device at most this often (default 5 in 10 minutes)
+  actions: 5
+  minutes: 10
 automations:
   - name: Companion for Trainer    # unique; shown in the log
     enabled: true                  # optional, default true
-    when:                          # optional: one trigger (see below)
+    when:                          # optional: one or more triggers (see below), which must all hold
       foreground_app: com.acme.trainer
-    then:                          # one task (see below)
+    then:                          # one task (see below), or a list of them done in order
       launch_app: com.acme.companion
       quit_current_app: false
-    retry_after: 60                # optional: do the task again if the trigger still holds this many seconds later
+    retry_after: 60                # optional: do the tasks again if the trigger still holds this many seconds later
     targets:                       # organization: true, or groups and/or devices
       groups: [<group id>]         # a group includes its subgroups
       devices: [<device id>]
@@ -355,15 +358,58 @@ Triggers (`when:`):
 | Trigger | Holds while | Example |
 | --- | --- | --- |
 | `foreground_app` | the app, by package name, is in the foreground | `foreground_app: com.acme.trainer` |
+| `not_in_app` | the foreground app is known and isn't this one; pair with `launch_app` for the same package to keep devices in an app | `not_in_app: com.acme.trainer` |
+| `comes_online` | the device is online; it fires each time the device connects | `comes_online: true` |
+| `headset_worn` | the display is on (`true`; on a Quest, someone is wearing it) or off (`false`) | `headset_worn: true` |
 | `battery_below` | the battery is below a percentage (1 to 100) | `battery_below: 20` |
-| *(no `when:`)* | always: the task is done on every targeted device | |
+| `charging` | the device is charging (`true`) or not (`false`) | `charging: true` |
+| `storage_below_gb` | free storage is below a number of gigabytes (1,000,000,000 bytes each) | `storage_below_gb: 5` |
+| `has_tag` | the device has the tag (matched exactly); pair with `remove_tags` to act once each time someone tags a device | `has_tag: Needs reboot` |
+| *(no `when:`)* | always: the tasks are done on every targeted device | |
+
+Several triggers under one `when:` must all hold. The automation fires when they all start to hold, and again each time one of them stops and starts again while the others still hold:
+
+```yaml
+    when:
+      foreground_app: com.oculus.vrshell
+      battery_below: 20
+```
 
 Tasks (`then:`):
 
 | Task | Does | Example |
 | --- | --- | --- |
 | `launch_app` | launches an app by package name; add `quit_current_app: true` to close the current app first | `launch_app: com.acme.companion` |
+| `clear_app_data` | clears an app's data, by package name; needs your organization's Wipe App Data feature | `clear_app_data: com.acme.trainer` |
 | `reboot` | reboots the device | `reboot: true` |
+| `shutdown` | shuts the device down | `shutdown: true` |
+| `add_tags` / `remove_tags` | adds or removes tags, by name: one, or a list | `remove_tags: Needs reboot` |
+| `add_release_channel` / `remove_release_channel` | adds or removes a release channel, by ID | `add_release_channel: <release channel id>` |
+| `webhook` | POSTs JSON about the device and what happened to a URL, such as a Slack incoming webhook (see below) | `webhook: https://hooks.slack.com/services/...` |
+
+`then:` can be a list, done in order. The first task that's refused or fails stops the rest, which are logged as not done:
+
+```yaml
+    when: {has_tag: Needs reboot}
+    then:
+      - reboot: true
+      - remove_tags: Needs reboot
+```
+
+The `webhook` task POSTs JSON like this. `text` is a one-line summary, the field Slack incoming webhooks show:
+
+```json
+{
+  "text": "[Battery low] Room 4 Quest (2G0YC1ABCDEFGH) battery at 9%",
+  "automation": "Battery low",
+  "event": "battery at 9%",
+  "device": {"id": "<device id>", "name": "Room 4 Quest", "serialNumber": "2G0YC1ABCDEFGH",
+             "group": {"id": "<group id>", "name": "Room 4"}},
+  "occurredAt": "2026-12-08T15:01:12Z"
+}
+```
+
+The request carries no ArborXR token. Webhook URLs usually contain a secret, so the log only shows the webhook's host name; keep files with webhook URLs as private as the token.
 
 #### Long-running or scheduled
 
@@ -380,13 +426,13 @@ automations:
 
 Automations without `when:` are refused in the long-running mode, where they would act on each device only once, the first time it was seen online. Schedulers can start runs late, so this suits "around 2am" rather than "exactly 2:00".
 
-`retry_after` (at least 15 seconds, long-running only, needs a `when:`) covers a task the API accepted that never took effect, such as a launch sent to a headset that was still starting up: if the device still meets the trigger that long after the last attempt, the task is done again, and the log shows the attempt number. It also retries after a connection error or server error, but not after the API refused the task (such as a launch in ArborXR Kiosk Mode), which would only be refused again. Retries count toward the per-device limit below.
+`retry_after` (at least 15 seconds, long-running only, needs a `when:`) covers a task the API accepted that never took effect, such as a launch sent to a headset that was still starting up: if the device still meets the trigger that long after the last attempt, the tasks are done again, and the log shows the attempt number. It also retries after a connection error or server error, but not after the API refused a task (such as a launch in ArborXR Kiosk Mode), which would only be refused again. Retries count toward the per-device limit below.
 
 #### In both modes
 
-* Only online devices count. An offline device keeps its last state, so it doesn't fire again just for coming back online.
+* Only online devices count. An offline device keeps its last state, so it doesn't fire again just for coming back online. The exceptions are `comes_online` and `headset_worn`, which are about the device's current session: going offline ends their occurrence, so they fire again when it reconnects.
 * If the API refuses a task, for example a launch on a device in ArborXR Kiosk Mode, the refusal is logged and the task isn't retried until the trigger fires again. `--dry-run` can't know about these refusals ahead of time.
-* Automations act on any one device at most 5 times in 10 minutes, so two automations that set off each other's trigger can't loop.
+* Automations act on any one device at most 5 times in 10 minutes, so two automations that set off each other's trigger can't loop. A firing counts once however many tasks it does. `device_limit:` changes the numbers.
 
 #### Limitations
 
@@ -396,7 +442,7 @@ Automations without `when:` are refused in the long-running mode, where they wou
 
 #### Adding triggers and tasks
 
-Triggers live in `abxr/automation_triggers.py` and tasks in `abxr/automation_tasks.py`. Each is a small class registered under its key in the file, and each module's docstring shows a complete example. A new trigger only has to say, for one device from the device list, whether the trigger holds right now; the engine takes care of targeting, firing once per occurrence, offline devices, the per-device limit and logging.
+Triggers live in `abxr/automation_triggers.py` and tasks in `abxr/automation_tasks.py`. Each is a small class registered under its key in the file, and each module's docstring shows a complete example. A new trigger only has to say, for one device from the device list, whether the trigger holds right now; a new task only has to do one thing for one device. The engine takes care of targeting, combining triggers, running task lists, firing once per occurrence, retries, offline devices, the per-device limit and logging.
 
 
 ## CLI Usage Examples
