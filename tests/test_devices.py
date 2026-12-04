@@ -34,12 +34,26 @@ def test_get_device_detail(mocker):
 
 def test_launch_app(mocker):
     svc = _service(mocker)
-    svc.client.post.return_value = make_response({"status": "ok"})
+    # The API answers a launch with 204 No Content
+    svc.client.post.return_value = make_response(status_code=204, content=b'')
 
-    svc.launch_app("d1", "a1")
+    assert svc.launch_app("d1", "a1") is None
 
     svc.client.post.assert_called_once_with(
-        "https://api.xrdm.app/api/v3/devices/d1/launch/a1",
+        "https://api.xrdm.app/api/v3/devices/d1/launch/apps/a1",
+        headers=svc.headers,
+    )
+
+
+def test_launch_package(mocker):
+    svc = _service(mocker)
+    svc.client.post.return_value = make_response(status_code=204, content=b'')
+
+    assert svc.launch_package("d1", "com.acme.companion", quit_current_app=True) is None
+
+    svc.client.post.assert_called_once_with(
+        "https://api.xrdm.app/api/v3/devices/d1/launch/packages/com.acme.companion",
+        json={"shouldQuitCurrentApp": True},
         headers=svc.headers,
     )
 
@@ -52,6 +66,18 @@ def test_reboot_device(mocker):
 
     svc.client.post.assert_called_once_with(
         "https://api.xrdm.app/api/v3/devices/d1/reboot",
+        headers=svc.headers,
+    )
+
+
+def test_shutdown_device(mocker):
+    svc = _service(mocker)
+    svc.client.post.return_value = make_response({}, content=b"")
+
+    svc.shutdown_device("d1")
+
+    svc.client.post.assert_called_once_with(
+        "https://api.xrdm.app/api/v3/devices/d1/shut-down",
         headers=svc.headers,
     )
 
