@@ -14,8 +14,34 @@ from requests.adapters import Retry
 
 from abxr import automations as automations_module
 from abxr import cli
-from abxr.automation_tasks import TASKS, LaunchApp, Reboot
-from abxr.automation_triggers import TRIGGERS, Always, BatteryBelow, ForegroundApp, Trigger
+from abxr import automation_tasks as tasks_module
+from abxr.automation_tasks import (
+    TASKS,
+    AddReleaseChannel,
+    AddTags,
+    ClearAppData,
+    LaunchApp,
+    Reboot,
+    RemoveReleaseChannel,
+    RemoveTags,
+    Shutdown,
+    TaskContext,
+    Webhook,
+)
+from abxr.automation_triggers import (
+    TRIGGERS,
+    AllOf,
+    Always,
+    BatteryBelow,
+    Charging,
+    ComesOnline,
+    ForegroundApp,
+    HasTag,
+    HeadsetWorn,
+    NotInApp,
+    StorageBelow,
+    Trigger,
+)
 from abxr.automations import (
     DEVICE_ACTION_LIMIT,
     DEVICE_ACTION_WINDOW_SEC,
@@ -45,7 +71,7 @@ def one_automation(tmp_path, body):
     return write_config(tmp_path, f"automations: [{{{body}}}]")
 
 
-def device(device_id, running=None, online=True, group=None, battery=None):
+def device(device_id, running=None, online=True, group=None, battery=None, **fields):
     return {
         "id": device_id,
         "name": f"Headset {device_id}",
@@ -54,6 +80,7 @@ def device(device_id, running=None, online=True, group=None, battery=None):
         "runningApp": {"packageName": running, "name": None} if running else None,
         "batteryPercentage": battery,
         "group": group,
+        **fields,
     }
 
 
@@ -77,8 +104,10 @@ def engine_for(mocker, *automations, dry_run=False, clock=None):
     return engine, service, logs
 
 
-def org_automation(**overrides):
-    fields = dict(name="Companion", trigger=ForegroundApp(TRAINER), task=LaunchApp(COMPANION), organization=True)
+def org_automation(task=None, **overrides):
+    """An automation on the whole organization; `task` is a shortcut for a single-task `tasks`."""
+    fields = dict(name="Companion", trigger=ForegroundApp(TRAINER), tasks=(task or LaunchApp(COMPANION),),
+                  organization=True)
     fields.update(overrides)
     return Automation(**fields)
 
@@ -103,32 +132,33 @@ class TestLoadConfig:
                 targets: {organization: true}
         """)
 
-        interval, automations = load_config(path)
+        config = load_config(path)
 
-        assert interval == 30
-        assert automations == [
+        assert config.interval == 30
+        assert (config.action_limit, config.action_window_sec) == (DEVICE_ACTION_LIMIT, DEVICE_ACTION_WINDOW_SEC)
+        assert config.automations == [
             Automation(name="Companion for Trainer", trigger=ForegroundApp("com.acme.trainer"),
-                       task=LaunchApp("com.acme.companion", quit_current_app=True),
+                       tasks=(LaunchApp("com.acme.companion", quit_current_app=True),),
                        group_ids=frozenset({"g1", "g2"}), device_ids=frozenset({"d1"})),
-            Automation(name="Reboot when low", trigger=BatteryBelow(15), task=Reboot(), organization=True),
+            Automation(name="Reboot when low", trigger=BatteryBelow(15), tasks=(Reboot(),), organization=True),
         ]
 
     def test_interval_defaults_to_15_seconds(self, tmp_path):
         path = one_automation(tmp_path, "name: A, when: {foreground_app: x}, then: {launch_app: y}, "
                                         "targets: {organization: true}")
 
-        assert load_config(path)[0] == 15
+        assert load_config(path).interval == 15
 
     def test_an_automation_without_when_always_holds(self, tmp_path):
         path = one_automation(tmp_path, "name: Nightly, then: {reboot: true}, targets: {groups: [g1]}")
 
-        assert load_config(path)[1][0].trigger == Always()
+        assert load_config(path).automations[0].trigger == Always()
 
     def test_retry_after(self, tmp_path):
         path = one_automation(tmp_path, "name: A, when: {foreground_app: x}, then: {launch_app: y}, "
                                         "retry_after: 60, targets: {organization: true}")
 
-        assert load_config(path)[1][0].retry_after == 60
+        assert load_config(path).automations[0].retry_after == 60
 
     def test_disabled_automations_are_left_out(self, tmp_path):
         path = write_config(tmp_path, """
@@ -137,7 +167,7 @@ class TestLoadConfig:
               - {name: Paused, enabled: false, then: {launch_app: z}, targets: {organization: true}}
         """)
 
-        assert [a.name for a in load_config(path)[1]] == ["Running"]
+        assert [a.name for a in load_config(path).automations] == ["Running"]
 
     @pytest.mark.parametrize("body, message", [
         ("automations: []", "automations: expected a non-empty list"),
@@ -145,10 +175,10 @@ class TestLoadConfig:
          "interval: expected a whole number, at least 5"),
         ("just text", "expected a mapping"),
         ("automations: [{name: A, when: {foreground_ap: x}, then: {launch_app: y}, targets: {organization: true}}]",
-         "automation 'A': when: expected one trigger out of battery_below, foreground_app; found foreground_ap"),
-        ("automations: [{name: A, when: {foreground_app: x, battery_below: 20}, then: {reboot: true}, "
-         "targets: {organization: true}}]",
-         "automation 'A': when: one trigger per automation; found battery_below and foreground_app"),
+         "automation 'A': when: expected at least one trigger out of battery_below, charging, comes_online, "
+         "foreground_app, has_tag, headset_worn, not_in_app, storage_below_gb; found foreground_ap"),
+        ("automations: [{name: A, then: {launch_app: y, reboot: true}, targets: {organization: true}}]",
+         "automation 'A': then: found launch_app and reboot; give one task per entry, as a list to do several"),
         ("automations: [{name: A, when: {foreground_app: x, quick: true}, then: {reboot: true}, "
          "targets: {organization: true}}]",
          "automation 'A': when: unknown key(s) quick"),
@@ -163,7 +193,8 @@ class TestLoadConfig:
         ("automations: [{name: A, then: {reboot: false}, targets: {organization: true}}]",
          "automation 'A': then: reboot: expected true"),
         ("automations: [{name: A, then: {}, targets: {organization: true}}]",
-         "automation 'A': then: expected one task out of launch_app, reboot; found nothing"),
+         "automation 'A': then: expected one task out of add_release_channel, add_tags, clear_app_data, launch_app, "
+         "reboot, remove_release_channel, remove_tags, shutdown, webhook; found nothing"),
         ("automations: [{name: A, then: {reboot: true}}]", "automation 'A': missing targets"),
         ("automations: [{name: A, then: {reboot: true}, targets: {}}]",
          "automation 'A': targets: give organization: true, groups or devices"),
@@ -214,7 +245,7 @@ class TestLoadConfig:
         path = one_automation(tmp_path, "name: A, when: {headset_off: true}, then: {reboot: true}, "
                                         "targets: {organization: true}")
 
-        assert load_config(path)[1][0].trigger == HeadsetOff()
+        assert load_config(path).automations[0].trigger == HeadsetOff()
 
 
 class TestTargets:
@@ -254,8 +285,10 @@ class TestTargets:
 
 class TestTriggers:
     def test_registered_triggers_and_tasks(self):
-        assert set(TRIGGERS) == {"foreground_app", "battery_below"}
-        assert set(TASKS) == {"launch_app", "reboot"}
+        assert set(TRIGGERS) == {"foreground_app", "not_in_app", "battery_below", "charging", "storage_below_gb",
+                                 "has_tag", "comes_online", "headset_worn"}
+        assert set(TASKS) == {"launch_app", "clear_app_data", "reboot", "shutdown", "add_tags", "remove_tags",
+                              "add_release_channel", "remove_release_channel", "webhook"}
 
     def test_battery_below(self):
         trigger = BatteryBelow(20)
@@ -863,3 +896,368 @@ class TestThroughHttp:
             engine.run(15, sleep=lambda seconds: None)
 
         assert error.value.response.status_code == 401
+
+
+# --- More triggers and tasks, several conditions, task lists and the device limit ----------------------------------
+
+class TestMoreConfig:
+    def test_several_conditions_must_all_hold(self, tmp_path):
+        path = one_automation(tmp_path, "name: A, when: {foreground_app: com.oculus.vrshell, battery_below: 20}, "
+                                        "then: {launch_app: y}, targets: {organization: true}")
+
+        automation = load_config(path).automations[0]
+
+        assert automation.trigger == AllOf((ForegroundApp("com.oculus.vrshell"), BatteryBelow(20)))
+        assert automation.describe() == ("when com.oculus.vrshell is open and the battery is below 20%, "
+                                         "launch y on every device in the organization")
+
+    def test_a_list_of_tasks(self, tmp_path):
+        path = one_automation(tmp_path, "name: A, when: {has_tag: reboot-me}, "
+                                        "then: [{reboot: true}, {remove_tags: reboot-me}], "
+                                        "targets: {organization: true}")
+
+        automation = load_config(path).automations[0]
+
+        assert automation.tasks == (Reboot(), RemoveTags(("reboot-me",)))
+        assert automation.describe() == ("when it has the tag reboot-me, reboot then remove the tag reboot-me "
+                                         "on every device in the organization")
+
+    def test_device_limit(self, tmp_path):
+        path = write_config(tmp_path, "device_limit: {actions: 3, minutes: 5}\n"
+                                      "automations: [{name: A, then: {reboot: true}, targets: {organization: true}}]")
+
+        config = load_config(path)
+
+        assert (config.action_limit, config.action_window_sec) == (3, 300)
+
+    @pytest.mark.parametrize("when, expected", [
+        ("{not_in_app: com.acme.app}", NotInApp("com.acme.app")),
+        ("{charging: true}", Charging(True)),
+        ("{charging: false}", Charging(False)),
+        ("{storage_below_gb: 5}", StorageBelow(5)),
+        ("{has_tag: Needs reboot}", HasTag("Needs reboot")),
+        ("{comes_online: true}", ComesOnline()),
+        ("{headset_worn: true}", HeadsetWorn(True)),
+        ("{headset_worn: false}", HeadsetWorn(False)),
+    ])
+    def test_new_triggers(self, tmp_path, when, expected):
+        path = one_automation(tmp_path, f"name: A, when: {when}, then: {{reboot: true}}, "
+                                        f"targets: {{organization: true}}")
+
+        assert load_config(path).automations[0].trigger == expected
+
+    @pytest.mark.parametrize("then, expected", [
+        ("{shutdown: true}", Shutdown()),
+        ("{clear_app_data: com.acme.app}", ClearAppData("com.acme.app")),
+        ("{add_tags: one}", AddTags(("one",))),
+        ("{add_tags: [one, two]}", AddTags(("one", "two"))),
+        ("{remove_tags: [one]}", RemoveTags(("one",))),
+        ("{add_release_channel: rc1}", AddReleaseChannel("rc1")),
+        ("{remove_release_channel: rc1}", RemoveReleaseChannel("rc1")),
+        ("{webhook: 'https://hooks.example.com/services/T0/B0/secret'}",
+         Webhook("https://hooks.example.com/services/T0/B0/secret")),
+    ])
+    def test_new_tasks(self, tmp_path, then, expected):
+        path = one_automation(tmp_path, f"name: A, then: {then}, targets: {{organization: true}}")
+
+        assert load_config(path).automations[0].tasks == (expected,)
+
+    @pytest.mark.parametrize("body, message", [
+        ("then: [], targets: {organization: true}", "automation 'A': then: expected a task, or a list of tasks"),
+        ("then: [{reboot: true}, {reboot: false}], targets: {organization: true}",
+         "automation 'A': then: task 2: reboot: expected true"),
+        ("when: {comes_online: false}, then: {reboot: true}, targets: {organization: true}",
+         "automation 'A': when: comes_online: expected true"),
+        ("when: {headset_worn: 'yes'}, then: {reboot: true}, targets: {organization: true}",
+         "automation 'A': when: headset_worn: expected true or false"),
+        ("when: {storage_below_gb: 0}, then: {reboot: true}, targets: {organization: true}",
+         "automation 'A': when: storage_below_gb: expected a whole number, at least 1"),
+        ("then: {add_tags: []}, targets: {organization: true}",
+         "automation 'A': then: add_tags: expected a name or a non-empty list of names"),
+        ("then: {shutdown: false}, targets: {organization: true}", "automation 'A': then: shutdown: expected true"),
+        ("then: {webhook: 'ftp://example.com/x'}, targets: {organization: true}",
+         "automation 'A': then: webhook: expected a URL starting with https://"),
+    ])
+    def test_rejects_invalid_new_entries(self, tmp_path, body, message):
+        path = one_automation(tmp_path, f"name: A, {body}")
+
+        with pytest.raises(ValueError, match=message):
+            load_config(path)
+
+    @pytest.mark.parametrize("limit, message", [
+        ("{actions: 0}", "device_limit: actions: expected a whole number, at least 1"),
+        ("{minutes: 0}", "device_limit: minutes: expected a whole number, at least 1"),
+        ("{action: 3}", "device_limit: unknown key\\(s\\) action"),
+    ])
+    def test_rejects_an_invalid_device_limit(self, tmp_path, limit, message):
+        path = write_config(tmp_path, f"device_limit: {limit}\n"
+                                      "automations: [{name: A, then: {reboot: true}, targets: {organization: true}}]")
+
+        with pytest.raises(ValueError, match=message):
+            load_config(path)
+
+
+class TestNewTriggers:
+    def test_not_in_app(self):
+        trigger = NotInApp("com.acme.app")
+
+        assert trigger.occurrence(device("d1", running="com.other")) == "away"
+        assert trigger.occurrence(device("d1", running="com.acme.app")) is None
+        assert trigger.occurrence(device("d1", running=None)) is None
+        assert trigger.explain(device("d1", running="com.other")) == "is in com.other instead of com.acme.app"
+
+    def test_charging(self):
+        assert Charging(True).occurrence(device("d1", batteryCharging=True)) == "match"
+        assert Charging(True).occurrence(device("d1", batteryCharging=False)) is None
+        assert Charging(False).occurrence(device("d1", batteryCharging=False)) == "match"
+        assert Charging(False).occurrence(device("d1", batteryCharging=None)) is None
+
+    def test_storage_below(self):
+        trigger = StorageBelow(5)
+
+        assert trigger.occurrence(device("d1", storageSpaceFreeBytes=4_200_000_000)) == "low"
+        assert trigger.occurrence(device("d1", storageSpaceFreeBytes=5_000_000_000)) is None
+        assert trigger.occurrence(device("d1", storageSpaceFreeBytes=None)) is None
+        assert trigger.explain(device("d1", storageSpaceFreeBytes=4_200_000_000)) == "has 4.2 GB free"
+
+    def test_has_tag_matches_exactly(self):
+        trigger = HasTag("Needs reboot")
+
+        assert trigger.occurrence(device("d1", tags=["Needs reboot", "Room 4"])) == "tagged"
+        assert trigger.occurrence(device("d1", tags=["needs reboot"])) is None
+        assert trigger.occurrence(device("d1", tags=[])) is None
+
+    def test_headset_worn(self):
+        assert HeadsetWorn(True).occurrence(device("d1", isInteractive=True)) == "match"
+        assert HeadsetWorn(True).occurrence(device("d1", isInteractive=False)) is None
+        assert HeadsetWorn(False).occurrence(device("d1", isInteractive=False)) == "match"
+        assert HeadsetWorn(False).occurrence(device("d1", isInteractive=None)) is None
+
+    def test_all_of(self):
+        trigger = AllOf((ForegroundApp(TRAINER), BatteryBelow(20)))
+
+        assert trigger.occurrence(device("d1", running=TRAINER, battery=15)) == ("open", "low")
+        assert trigger.occurrence(device("d1", running=TRAINER, battery=50)) is None
+        assert trigger.explain(device("d1", running=TRAINER, battery=15)) == "opened com.acme.trainer, battery at 15%"
+        assert not trigger.resets_when_offline
+        assert AllOf((ForegroundApp(TRAINER), ComesOnline())).resets_when_offline
+
+
+class TestNewTriggersFiring:
+    def test_comes_online_fires_each_time_a_device_connects(self, mocker):
+        engine, service, logs = engine_for(mocker, org_automation(trigger=ComesOnline(), task=Reboot()))
+
+        engine.check([device("d1")])
+        engine.check([device("d1")])
+        engine.check([device("d1", online=False)])
+        engine.check([device("d1")])
+
+        assert service.reboot_device.call_count == 2
+        assert logs[0] == "[Companion] Headset d1 (SN-d1) came online; reboot: done"
+
+    def test_headset_worn_fires_each_time_it_is_put_on(self, mocker):
+        engine, service, _ = engine_for(mocker, org_automation(trigger=HeadsetWorn(True)))
+
+        for interactive in (False, True, True, False, True):
+            engine.check([device("d1", isInteractive=interactive)])
+
+        assert service.launch_package.call_count == 2
+
+    def test_several_conditions_fire_when_they_all_start_to_hold(self, mocker):
+        trigger = AllOf((ForegroundApp(TRAINER), BatteryBelow(20)))
+        engine, service, _ = engine_for(mocker, org_automation(trigger=trigger))
+
+        for battery in (50, 15, 10, 30, 12):
+            engine.check([device("d1", running=TRAINER, battery=battery)])
+        engine.check([device("d1", running="com.home", battery=12)])
+
+        assert service.launch_package.call_count == 2
+
+    def test_tag_then_untag(self, mocker):
+        """has_tag with remove_tags runs once per tagging: tag a device in the portal to reboot it."""
+        automation = org_automation(trigger=HasTag("reboot-me"), tasks=(Reboot(), RemoveTags(("reboot-me",))))
+        engine, service, logs = engine_for(mocker, automation)
+
+        engine.check([device("d1", tags=["reboot-me"])])
+        engine.check([device("d1", tags=[])])
+        engine.check([device("d1", tags=["reboot-me"])])
+
+        assert service.method_calls == [
+            mocker.call.reboot_device("d1"),
+            mocker.call.detach_tags_from_device("d1", ["reboot-me"]),
+            mocker.call.reboot_device("d1"),
+            mocker.call.detach_tags_from_device("d1", ["reboot-me"]),
+        ]
+        assert logs[:2] == ["[Companion] Headset d1 (SN-d1) has the tag reboot-me; reboot: done",
+                            "[Companion] Headset d1 (SN-d1) has the tag reboot-me; remove the tag reboot-me: done"]
+
+
+class TestTaskLists:
+    TWO_TASKS = (LaunchApp(COMPANION), AddTags(("relaunched",)))
+
+    def test_tasks_run_in_order(self, mocker):
+        engine, service, logs = engine_for(mocker, org_automation(tasks=self.TWO_TASKS))
+
+        assert engine.check([device("d1", running=TRAINER)]) == 1
+
+        assert service.method_calls == [mocker.call.launch_package("d1", COMPANION, False),
+                                        mocker.call.attach_tags_to_device("d1", ["relaunched"])]
+        assert [line.rsplit("; ", 1)[1] for line in logs] == ["launch com.acme.companion: done",
+                                                              "add the tag relaunched: done"]
+
+    def test_a_refused_task_stops_the_rest_and_is_not_retried(self, mocker):
+        clock = FakeClock()
+        engine, service, logs = engine_for(mocker, org_automation(tasks=self.TWO_TASKS, retry_after=60), clock=clock)
+        refused = make_response({"message": "Cannot remote launch while in ArborXR Kiosk Mode."}, status_code=422)
+        service.launch_package.side_effect = requests.HTTPError(response=refused)
+
+        assert engine.check([device("d1", running=TRAINER)]) == 0
+        clock.now += 600
+        engine.check([device("d1", running=TRAINER)])
+
+        service.attach_tags_to_device.assert_not_called()
+        assert service.launch_package.call_count == 1
+        assert logs[1].endswith("add the tag relaunched: not done, a task before it didn't succeed")
+
+    def test_a_failure_after_a_done_task_counts_and_is_retried(self, mocker):
+        clock = FakeClock()
+        engine, service, logs = engine_for(mocker, org_automation(tasks=self.TWO_TASKS, retry_after=60), clock=clock)
+        service.attach_tags_to_device.side_effect = [
+            requests.HTTPError(response=make_response({"message": "Server Error"}, status_code=503)),
+            None,
+        ]
+
+        assert engine.check([device("d1", running=TRAINER)]) == 1
+        clock.now += 60
+        engine.check([device("d1", running=TRAINER)])
+
+        assert service.launch_package.call_count == 2
+        assert logs[1].endswith("add the tag relaunched: failed: 503 Server Error")
+        assert logs[-1].endswith("add the tag relaunched (attempt 2): done")
+
+    def test_dry_run_logs_every_task(self, mocker):
+        engine, service, logs = engine_for(mocker, org_automation(tasks=self.TWO_TASKS), dry_run=True)
+
+        assert engine.check([device("d1", running=TRAINER)]) == 0
+
+        assert service.method_calls == []
+        assert [line.endswith(": skipped (dry run)") for line in logs] == [True, True]
+
+
+class TestConfigurableLimit:
+    def test_a_custom_limit_and_window(self, mocker):
+        clock = FakeClock()
+        service = mocker.MagicMock()
+        logs = []
+        engine = AutomationEngine([org_automation()], service, log=logs.append, clock=clock,
+                                  action_limit=2, action_window_sec=60)
+
+        for _ in range(3):
+            engine.check([device("d1", running=TRAINER)])
+            engine.check([device("d1", running=COMPANION)])
+        clock.now += 60
+        engine.check([device("d1", running=TRAINER)])
+
+        assert service.launch_package.call_count == 3
+        assert logs[2].endswith("skipped, automations already acted on this device 2 times in the last 1 minute")
+
+    def test_a_firing_with_several_tasks_counts_once(self, mocker):
+        service = mocker.MagicMock()
+        engine = AutomationEngine([org_automation(tasks=TestTaskLists.TWO_TASKS)], service, log=[].append,
+                                  clock=FakeClock(), action_limit=2)
+
+        for _ in range(3):
+            engine.check([device("d1", running=TRAINER)])
+            engine.check([device("d1", running=COMPANION)])
+
+        assert service.launch_package.call_count == 2
+        assert service.attach_tags_to_device.call_count == 2
+
+    def test_the_command_passes_the_file_limit_to_the_engine(self, tmp_path, no_api):
+        path = write_config(tmp_path, "device_limit: {actions: 3, minutes: 5}\n"
+                                      f"automations: [{{{LAUNCH_ON_DEVICE}}}]")
+
+        CommandHandler(run_args(path)).run()
+
+        engine = no_api.run.call_args.args[0]
+        assert (engine.action_limit, engine.action_window_sec) == (3, 300)
+
+
+class TestNewTasks:
+    @pytest.mark.parametrize("task, call", [
+        (ClearAppData("com.acme.app"), ("clear_package_data", ("d1", "com.acme.app"))),
+        (Shutdown(), ("shutdown_device", ("d1",))),
+        (AddTags(("a", "b")), ("attach_tags_to_device", ("d1", ["a", "b"]))),
+        (RemoveTags(("a",)), ("detach_tags_from_device", ("d1", ["a"]))),
+        (AddReleaseChannel("rc1"), ("add_release_channel_to_device", ("d1", "rc1"))),
+        (RemoveReleaseChannel("rc1"), ("remove_release_channel_from_device", ("d1", "rc1"))),
+    ])
+    def test_device_tasks_call_the_api(self, mocker, task, call):
+        service = mocker.MagicMock()
+
+        task.run(TaskContext(service, device("d1"), "A"))
+
+        method, args = call
+        getattr(service, method).assert_called_once_with(*args)
+
+    def test_webhook_payload(self):
+        webhook = Webhook("https://hooks.example.com/services/T0/B0/secret")
+        context = TaskContext(None, device("d1", group={"id": "g1", "name": "Room 4"}), "Battery low", "battery at 9%")
+
+        payload = webhook.payload(context)
+
+        assert payload["text"] == "[Battery low] Headset d1 (SN-d1) battery at 9%"
+        assert payload["automation"] == "Battery low"
+        assert payload["event"] == "battery at 9%"
+        assert payload["device"] == {"id": "d1", "name": "Headset d1", "serialNumber": "SN-d1",
+                                     "group": {"id": "g1", "name": "Room 4"}}
+        assert payload["occurredAt"].endswith("Z")
+
+    def test_webhook_never_shows_its_url(self):
+        webhook = Webhook("https://hooks.example.com/services/T0/B0/secret")
+
+        assert webhook.describe() == "post to the webhook at hooks.example.com"
+        assert "secret" not in repr(webhook)
+        assert "secret" not in repr(org_automation(task=webhook))
+
+    def test_webhook_posts_without_the_api_token(self, mocker):
+        session = mocker.MagicMock()
+        mocker.patch.object(tasks_module, "_webhook_session", session)
+        webhook = Webhook("https://hooks.example.com/x")
+
+        webhook.run(TaskContext(mocker.MagicMock(), device("d1"), "A", "came online"))
+
+        url = session.post.call_args.args[0]
+        kwargs = session.post.call_args.kwargs
+        assert url == "https://hooks.example.com/x"
+        assert kwargs["json"]["text"] == "[A] Headset d1 (SN-d1) came online"
+        assert kwargs["timeout"] == tasks_module.WEBHOOK_TIMEOUT_SEC
+        assert "headers" not in kwargs
+
+
+class TestWebhookThroughHttp:
+    def test_the_webhook_gets_json_and_no_token(self, fake_api):
+        fake_api.devices = [device("d1", running=TRAINER)]
+        logs = []
+        automation = org_automation(task=Webhook(f"{fake_api.url}/hooks/T0/B0/secret"))
+        engine = AutomationEngine([automation], DevicesService(fake_api.url, "tok"), log=logs.append)
+
+        engine.run(15, once=True)
+
+        (method, path, body, auth), = [r for r in fake_api.requests if r[1].startswith("/hooks/")]
+        assert (method, path, auth) == ("POST", "/hooks/T0/B0/secret", None)
+        assert body["text"] == "[Companion] Headset d1 (SN-d1) opened com.acme.trainer"
+        assert logs == ["[Companion] Headset d1 (SN-d1) opened com.acme.trainer; "
+                        "post to the webhook at 127.0.0.1: done"]
+        assert all("secret" not in line for line in logs)
+
+    def test_a_webhook_that_answers_404_is_refused(self, fake_api):
+        fake_api.devices = [device("d1", running=TRAINER)]
+        fake_api.launch_replies = {"/hooks/gone": (404, {"message": "no_service"})}
+        logs = []
+        automation = org_automation(task=Webhook(f"{fake_api.url}/hooks/gone"))
+        engine = AutomationEngine([automation], DevicesService(fake_api.url, "tok"), log=logs.append)
+
+        engine.run(15, once=True)
+
+        assert logs[-1].endswith("post to the webhook at 127.0.0.1: refused: 404 no_service")
