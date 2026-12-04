@@ -16,6 +16,7 @@ from abxr.formats import DataOutputFormats
 
 from abxr.apps import Commands as AppCommands, CommandHandler as AppsCommandHandler
 from abxr.app_bundles import Commands as AppBundlesCommands, CommandHandler as AppBundlesCommandHandler
+from abxr.automations import Commands as AutomationsCommands, CommandHandler as AutomationsCommandHandler
 from abxr.files import Commands as FileCommands, CommandHandler as FilesCommandHandler
 from abxr.devices import Commands as DeviceCommands, CommandHandler as DevicesCommandHandler
 from abxr.system_apps import Commands as SystemAppCommands, CommandHandler as SystemAppsCommandHandler
@@ -434,6 +435,16 @@ def main():
     create_from_build_release_channel_group.add_argument("--release-channel-id", help="ID of existing release channel to associate with bundle", type=str, dest="release_channel_id")
     create_from_build_release_channel_group.add_argument("--new-release-channel-title", help="Title for a new release channel to create", type=str, dest="new_release_channel_title")
 
+    # Automations
+    automations_parser = subparsers.add_parser("automations", help="Automations command")
+    automations_subparsers = automations_parser.add_subparsers(dest="automations_command", help="Automations command help")
+
+    automations_run_parser = automations_subparsers.add_parser(AutomationsCommands.RUN.value, help="Run the automations in a config file, checking devices every interval until stopped")
+    automations_run_parser.add_argument("config", help="Path to the automations YAML file", type=str)
+    automations_run_parser.add_argument("--interval", help="Seconds between checks; overrides the file's interval (default 15, at least 5)", type=int)
+    automations_run_parser.add_argument("--once", help="Check once and exit", action="store_true")
+    automations_run_parser.add_argument("--dry-run", "--dry_run", help="Log what would be launched without launching anything", action="store_true", dest="dry_run")
+
     args = parser.parse_args()
 
     if args.url is None:
@@ -487,6 +498,10 @@ def main():
 
         elif args.command == "app_bundles":
             handler = AppBundlesCommandHandler(args)
+            handler.run()
+
+        elif args.command == "automations":
+            handler = AutomationsCommandHandler(args)
             handler.run()
 
     except HTTPError as e:
