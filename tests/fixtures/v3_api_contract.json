@@ -1,0 +1,1993 @@
+{
+ "api_version": "v3",
+ "base_path": "/api/v3",
+ "generated": "2026-12-04",
+ "operations": {
+  "DELETE /devices/{deviceId}/bugreports/{deviceBugreportId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /devices/{deviceId}/file-uploads/{deviceFileUploadId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /devices/{deviceId}/files/{fileId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /devices/{deviceId}/release-channels/{releaseChannelId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /devices/{deviceId}/videos/{videoId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /files/{fileId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /groups/{groupId}": {
+   "body": null,
+   "query": [
+    "replacementGroupId",
+    "subgroupStrategy"
+   ],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /groups/{groupId}/files/{fileId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /groups/{groupId}/release-channels/{releaseChannelId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /groups/{groupId}/videos/{videoId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /tags/{tagId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /themes/{themeId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /users/{userId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "DELETE /videos/{videoId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "GET /": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /app-bundles/{appBundleId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /app-bundles/{appBundleId}/files": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /app-sessions/{appId}": {
+   "body": null,
+   "query": [
+    "end_date",
+    "page",
+    "per_page",
+    "start_date"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /app-usage": {
+   "body": null,
+   "query": [
+    "end_date",
+    "page",
+    "per_page",
+    "start_date"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /apps": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /apps/{appId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /apps/{appId}/app-bundles": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page",
+    "status"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /apps/{appId}/files": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page",
+    "sha512[]"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /apps/{appId}/release-channels": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /apps/{appId}/release-channels/{releaseChannelId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /apps/{appId}/release-channels/{releaseChannelId}/device-statuses": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /apps/{appId}/versions": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page",
+    "sha256[]"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /audit-logs": {
+   "body": null,
+   "query": [
+    "end_time",
+    "page",
+    "per_page",
+    "search",
+    "start_time"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /current-organization": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /current-user": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /custom-3d-environments": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /custom-3d-environments/{custom3DEnvironmentId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /device-models": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /device-models/{deviceModelId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /device-sessions/{deviceId}": {
+   "body": null,
+   "query": [
+    "end_date",
+    "page",
+    "per_page",
+    "start_date"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices": {
+   "body": null,
+   "query": [
+    "android_versions[]",
+    "client_app_versions[]",
+    "compliance_status",
+    "custom_fields_all[]",
+    "custom_fields_any[]",
+    "device_model_ids[]",
+    "device_serial_numbers[]",
+    "enrollment_methods[]",
+    "group_ids[]",
+    "hms_modes[]",
+    "home_app_versions[]",
+    "last_online",
+    "os_versions[]",
+    "page",
+    "per_page",
+    "state",
+    "tags_all[]",
+    "tags_any[]"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}/bugreports": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}/bugreports/{deviceBugreportId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}/bugreports/{deviceBugreportId}/download": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": []
+  },
+  "GET /devices/{deviceId}/device-experience": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}/file-uploads": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}/file-uploads/{deviceFileUploadId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}/file-uploads/{deviceFileUploadId}/download": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": []
+  },
+  "GET /devices/{deviceId}/files": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}/headset-experience": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}/release-channels": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}/security-settings": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}/system-settings": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /devices/{deviceId}/videos": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /files": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /files/{fileId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /files/{fileId}/device-statuses": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /group-hierarchy": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /groups": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /groups/{groupId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /groups/{groupId}/device-experience": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /groups/{groupId}/headset-experience": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /groups/{groupId}/release-channels": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /groups/{groupId}/security-settings": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /groups/{groupId}/system-settings": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /images": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page",
+    "type"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /images/{imageId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /roles": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /roles/{roleId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /shared-app-usage": {
+   "body": null,
+   "query": [
+    "end_date",
+    "page",
+    "per_page",
+    "start_date"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /shared-app-usage/{appId}": {
+   "body": null,
+   "query": [
+    "end_date",
+    "start_date"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /statuses": {
+   "body": null,
+   "query": [
+    "contentIds[]",
+    "contentTypes[]",
+    "deviceIds[]",
+    "groupIds[]",
+    "page",
+    "per_page",
+    "statuses[]"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /tags": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page",
+    "search"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /tags/{tagId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /themes": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /themes/{themeId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /token-info": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /users": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /users/{userId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /videos": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /videos/{videoId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "GET /videos/{videoId}/device-statuses": {
+   "body": null,
+   "query": [
+    "page",
+    "per_page"
+   ],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "PATCH /app-bundles/{appBundleId}": {
+   "body": [
+    "label",
+    "name"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "PATCH /apps/{appId}/tags/attach": {
+   "body": [
+    "tags"
+   ],
+   "query": [],
+   "required": [
+    "tags"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "PATCH /apps/{appId}/tags/detach": {
+   "body": [
+    "tags"
+   ],
+   "query": [],
+   "required": [
+    "tags"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "PATCH /devices/{deviceId}/custom-fields": {
+   "body": [
+    "action",
+    "customFields"
+   ],
+   "query": [],
+   "required": [
+    "action",
+    "customFields"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "PATCH /devices/{deviceId}/tags/attach": {
+   "body": [
+    "tags"
+   ],
+   "query": [],
+   "required": [
+    "tags"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "PATCH /devices/{deviceId}/tags/detach": {
+   "body": [
+    "tags"
+   ],
+   "query": [],
+   "required": [
+    "tags"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "PATCH /files/{fileId}/tags/attach": {
+   "body": [
+    "tags"
+   ],
+   "query": [],
+   "required": [
+    "tags"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "PATCH /files/{fileId}/tags/detach": {
+   "body": [
+    "tags"
+   ],
+   "query": [],
+   "required": [
+    "tags"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "PATCH /groups/{groupId}/configure": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "PATCH /groups/{groupId}/tags/attach": {
+   "body": [
+    "tags"
+   ],
+   "query": [],
+   "required": [
+    "tags"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "PATCH /groups/{groupId}/tags/detach": {
+   "body": [
+    "tags"
+   ],
+   "query": [],
+   "required": [
+    "tags"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "PATCH /videos/{videoId}/tags/attach": {
+   "body": [
+    "tags"
+   ],
+   "query": [],
+   "required": [
+    "tags"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "PATCH /videos/{videoId}/tags/detach": {
+   "body": [
+    "tags"
+   ],
+   "query": [],
+   "required": [
+    "tags"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /app-bundles": {
+   "body": [
+    "appBuildId",
+    "files",
+    "newReleaseChannelTitle",
+    "releaseChannelId"
+   ],
+   "query": [],
+   "required": [
+    "appBuildId"
+   ],
+   "success": [
+    201
+   ]
+  },
+  "POST /app-bundles/{appBundleId}/files": {
+   "body": [
+    "files"
+   ],
+   "query": [],
+   "required": [
+    "files"
+   ],
+   "success": [
+    201
+   ]
+  },
+  "POST /app-bundles/{appBundleId}/finalize": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "POST /apps": {
+   "body": [
+    "deviceModelIds",
+    "name"
+   ],
+   "query": [],
+   "required": [
+    "name"
+   ],
+   "success": [
+    201
+   ]
+  },
+  "POST /apps/{appId}/release-channels/{releaseChannelId}/share": {
+   "body": [
+    "organizationSlug"
+   ],
+   "query": [],
+   "required": [
+    "organizationSlug"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /apps/{appId}/release-channels/{releaseChannelId}/unshare": {
+   "body": [
+    "organizationSlug"
+   ],
+   "query": [],
+   "required": [
+    "organizationSlug"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /apps/{appId}/versions": {
+   "body": [
+    "appBuildType",
+    "filename",
+    "newReleaseChannelTitle",
+    "releaseChannelId"
+   ],
+   "query": [],
+   "required": [
+    "filename"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /apps/{appId}/versions/{versionId}/complete": {
+   "body": [
+    "key",
+    "name",
+    "parts",
+    "releaseNotes",
+    "uploadId",
+    "versionName"
+   ],
+   "query": [],
+   "required": [
+    "key",
+    "parts",
+    "uploadId"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /apps/{appId}/versions/{versionId}/pre-sign": {
+   "body": [
+    "key",
+    "partNumbers",
+    "uploadId"
+   ],
+   "query": [],
+   "required": [
+    "key",
+    "partNumbers",
+    "uploadId"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /custom-3d-environments": {
+   "body": [
+    "filename"
+   ],
+   "query": [],
+   "required": [
+    "filename"
+   ],
+   "success": [
+    201
+   ]
+  },
+  "POST /custom-3d-environments/{custom3DEnvironmentId}/complete": {
+   "body": [
+    "key",
+    "parts",
+    "uploadId"
+   ],
+   "query": [],
+   "required": [
+    "key",
+    "parts",
+    "uploadId"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /custom-3d-environments/{custom3DEnvironmentId}/pre-sign": {
+   "body": [
+    "key",
+    "partNumbers",
+    "uploadId"
+   ],
+   "query": [],
+   "required": [
+    "key",
+    "partNumbers",
+    "uploadId"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /devices/launch/apps/{appId}": {
+   "body": [
+    "deviceIds",
+    "shouldQuitCurrentApp"
+   ],
+   "query": [],
+   "required": [
+    "deviceIds"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /devices/launch/packages/{packageName}": {
+   "body": [
+    "deviceIds",
+    "shouldQuitCurrentApp"
+   ],
+   "query": [],
+   "required": [
+    "deviceIds"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /devices/launch/videos/{videoId}": {
+   "body": [
+    "deviceIds"
+   ],
+   "query": [],
+   "required": [
+    "deviceIds"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /devices/{deviceId}/bugreports": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    201
+   ]
+  },
+  "POST /devices/{deviceId}/clear-data/apps/{appId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/clear-data/packages/{packageName}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/device-experience/default-home": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/device-experience/in-house-launcher": {
+   "body": [
+    "launcherContent",
+    "visibleContents"
+   ],
+   "query": [],
+   "required": [
+    "launcherContent",
+    "visibleContents"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/device-experience/lock-task": {
+   "body": [
+    "visibleContents"
+   ],
+   "query": [],
+   "required": [
+    "visibleContents"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/factory-reset": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/file-uploads": {
+   "body": [
+    "path"
+   ],
+   "query": [],
+   "required": [
+    "path"
+   ],
+   "success": [
+    201
+   ]
+  },
+  "POST /devices/{deviceId}/files": {
+   "body": [
+    "fileId"
+   ],
+   "query": [],
+   "required": [
+    "fileId"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/fingerprint": {
+   "body": [
+    "fingerprint"
+   ],
+   "query": [],
+   "required": [
+    "fingerprint"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/headset-experience/arborxr-home": {
+   "body": [
+    "adminPin",
+    "background",
+    "categorizationTags",
+    "language",
+    "menuIconImageId",
+    "menuTitle",
+    "removePoweredByArborXrBranding",
+    "sharedModeSettings",
+    "shortcuts",
+    "themeId",
+    "visibleContents"
+   ],
+   "query": [],
+   "required": [
+    "adminPin",
+    "background",
+    "categorizationTags",
+    "language",
+    "menuIconImageId",
+    "menuTitle",
+    "removePoweredByArborXrBranding",
+    "shortcuts",
+    "themeId",
+    "visibleContents"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/headset-experience/arborxr-kiosk": {
+   "body": [
+    "adminPin",
+    "background",
+    "isMenuEnabled",
+    "kioskContent",
+    "language",
+    "menuIconImageId",
+    "removePoweredByArborXrBranding",
+    "sharedModeSettings",
+    "shortcuts",
+    "themeId"
+   ],
+   "query": [],
+   "required": [
+    "isMenuEnabled",
+    "kioskContent"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/headset-experience/default-home": {
+   "body": [
+    "metaHmsSettings"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/headset-experience/in-house-launcher": {
+   "body": [
+    "launcherContent",
+    "returnToLauncherViaHomeButton",
+    "sharedModeSettings",
+    "visibleContents"
+   ],
+   "query": [],
+   "required": [
+    "launcherContent",
+    "returnToLauncherViaHomeButton",
+    "visibleContents"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/launch/apps/{appId}": {
+   "body": [
+    "shouldQuitCurrentApp"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/launch/packages/{packageName}": {
+   "body": [
+    "shouldQuitCurrentApp"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/launch/videos/{videoId}": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/migrate/{organizationSlug}": {
+   "body": [
+    "groupId"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/reboot": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/release-channels": {
+   "body": [
+    "releaseChannelId"
+   ],
+   "query": [],
+   "required": [
+    "releaseChannelId"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/security-settings": {
+   "body": [
+    "developerMode",
+    "enforceIntuneCompliance",
+    "isRemoteAssistPermissionPromptRequired",
+    "localFactoryReset",
+    "usbFileTransfer"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/shut-down": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/system-settings": {
+   "body": [
+    "aospSleepTimeout",
+    "autoIpdAdjustment",
+    "boundary",
+    "controllerUnpairingButtonPressTime",
+    "eyeTrackingRefreshRate",
+    "lockScreen",
+    "picoBoundaryCreationMethod",
+    "picoHandTracking",
+    "picoMixedInteraction",
+    "picoScreenTimeout",
+    "picoSleepTimeout",
+    "picoSwanSleepTimeout",
+    "powerWhileCharging",
+    "timezone",
+    "wallpaperId",
+    "wifiWhileSleeping"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /devices/{deviceId}/videos": {
+   "body": [
+    "videoId"
+   ],
+   "query": [],
+   "required": [
+    "videoId"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /files": {
+   "body": [
+    "appBundleId",
+    "filename",
+    "path"
+   ],
+   "query": [],
+   "required": [
+    "filename",
+    "path"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /files/{fileId}/complete": {
+   "body": [
+    "conflictStrategy",
+    "key",
+    "parts",
+    "uploadId"
+   ],
+   "query": [],
+   "required": [
+    "key",
+    "parts",
+    "uploadId"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /files/{fileId}/pre-sign": {
+   "body": [
+    "key",
+    "partNumbers",
+    "uploadId"
+   ],
+   "query": [],
+   "required": [
+    "key",
+    "partNumbers",
+    "uploadId"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /groups": {
+   "body": [
+    "name",
+    "parentId"
+   ],
+   "query": [],
+   "required": [
+    "name",
+    "parentId"
+   ],
+   "success": [
+    201
+   ]
+  },
+  "POST /groups/{groupId}/device-experience/default-home": {
+   "body": null,
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /groups/{groupId}/device-experience/in-house-launcher": {
+   "body": [
+    "launcherContent",
+    "visibleContents"
+   ],
+   "query": [],
+   "required": [
+    "launcherContent",
+    "visibleContents"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /groups/{groupId}/device-experience/lock-task": {
+   "body": [
+    "visibleContents"
+   ],
+   "query": [],
+   "required": [
+    "visibleContents"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /groups/{groupId}/duplicate": {
+   "body": [
+    "name"
+   ],
+   "query": [],
+   "required": [
+    "name"
+   ],
+   "success": [
+    201
+   ]
+  },
+  "POST /groups/{groupId}/files": {
+   "body": [
+    "fileId"
+   ],
+   "query": [],
+   "required": [
+    "fileId"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /groups/{groupId}/headset-experience/arborxr-home": {
+   "body": [
+    "adminPin",
+    "background",
+    "categorizationTags",
+    "language",
+    "menuIconImageId",
+    "menuTitle",
+    "removePoweredByArborXrBranding",
+    "sharedModeSettings",
+    "shortcuts",
+    "themeId",
+    "visibleContents"
+   ],
+   "query": [],
+   "required": [
+    "adminPin",
+    "background",
+    "categorizationTags",
+    "language",
+    "menuIconImageId",
+    "menuTitle",
+    "removePoweredByArborXrBranding",
+    "shortcuts",
+    "themeId",
+    "visibleContents"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /groups/{groupId}/headset-experience/arborxr-kiosk": {
+   "body": [
+    "adminPin",
+    "background",
+    "isMenuEnabled",
+    "kioskContent",
+    "language",
+    "menuIconImageId",
+    "removePoweredByArborXrBranding",
+    "sharedModeSettings",
+    "shortcuts",
+    "themeId"
+   ],
+   "query": [],
+   "required": [
+    "isMenuEnabled",
+    "kioskContent"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /groups/{groupId}/headset-experience/default-home": {
+   "body": [
+    "metaHmsSettings"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /groups/{groupId}/headset-experience/in-house-launcher": {
+   "body": [
+    "launcherContent",
+    "returnToLauncherViaHomeButton",
+    "sharedModeSettings",
+    "visibleContents"
+   ],
+   "query": [],
+   "required": [
+    "launcherContent",
+    "returnToLauncherViaHomeButton",
+    "visibleContents"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /groups/{groupId}/release-channels": {
+   "body": [
+    "releaseChannelId"
+   ],
+   "query": [],
+   "required": [
+    "releaseChannelId"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /groups/{groupId}/security-settings": {
+   "body": [
+    "developerMode",
+    "enforceIntuneCompliance",
+    "isRemoteAssistPermissionPromptRequired",
+    "localFactoryReset",
+    "usbFileTransfer"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /groups/{groupId}/system-settings": {
+   "body": [
+    "aospSleepTimeout",
+    "autoIpdAdjustment",
+    "boundary",
+    "controllerUnpairingButtonPressTime",
+    "eyeTrackingRefreshRate",
+    "lockScreen",
+    "picoBoundaryCreationMethod",
+    "picoHandTracking",
+    "picoMixedInteraction",
+    "picoScreenTimeout",
+    "picoSleepTimeout",
+    "picoSwanSleepTimeout",
+    "powerWhileCharging",
+    "timezone",
+    "wallpaperId",
+    "wifiWhileSleeping"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    204
+   ]
+  },
+  "POST /groups/{groupId}/videos": {
+   "body": [
+    "videoId"
+   ],
+   "query": [],
+   "required": [
+    "videoId"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /images": {
+   "body": [
+    "filename"
+   ],
+   "query": [],
+   "required": [
+    "filename"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /images/{imageId}/complete": {
+   "body": [
+    "key",
+    "parts",
+    "uploadId"
+   ],
+   "query": [],
+   "required": [
+    "key",
+    "parts",
+    "uploadId"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /images/{imageId}/pre-sign": {
+   "body": [
+    "key",
+    "partNumbers",
+    "uploadId"
+   ],
+   "query": [],
+   "required": [
+    "key",
+    "partNumbers",
+    "uploadId"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /insights/data/{insightsAppId}": {
+   "body": [
+    "aggregate",
+    "aggregate_field",
+    "collection",
+    "device_ids",
+    "end_date",
+    "filter_query",
+    "group_by",
+    "group_ids",
+    "organization_ids",
+    "page",
+    "page_size",
+    "search_term",
+    "start_date",
+    "timezone"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "POST /tags": {
+   "body": [
+    "name"
+   ],
+   "query": [],
+   "required": [
+    "name"
+   ],
+   "success": [
+    201
+   ]
+  },
+  "POST /themes": {
+   "body": [
+    "accent1",
+    "accent2",
+    "accent3",
+    "background1",
+    "background2",
+    "name",
+    "text"
+   ],
+   "query": [],
+   "required": [
+    "accent1",
+    "accent2",
+    "accent3",
+    "background1",
+    "background2",
+    "name",
+    "text"
+   ],
+   "success": [
+    201
+   ]
+  },
+  "POST /user-invites": {
+   "body": [
+    "defaultRoleId",
+    "email",
+    "groupRoles",
+    "isSsoEnforced"
+   ],
+   "query": [],
+   "required": [
+    "defaultRoleId",
+    "email"
+   ],
+   "success": [
+    204
+   ]
+  },
+  "POST /users": {
+   "body": [
+    "defaultRoleId",
+    "email",
+    "firstName",
+    "groupRoles",
+    "lastName"
+   ],
+   "query": [],
+   "required": [
+    "defaultRoleId",
+    "email",
+    "firstName",
+    "lastName"
+   ],
+   "success": [
+    201
+   ]
+  },
+  "POST /videos": {
+   "body": [
+    "audioEncoding",
+    "filename",
+    "videoDisplay",
+    "videoMapping",
+    "videoPacking",
+    "videoType"
+   ],
+   "query": [],
+   "required": [
+    "audioEncoding",
+    "filename",
+    "videoType"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /videos/{videoId}/complete": {
+   "body": [
+    "key",
+    "parts",
+    "uploadId"
+   ],
+   "query": [],
+   "required": [
+    "key",
+    "parts",
+    "uploadId"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "POST /videos/{videoId}/pre-sign": {
+   "body": [
+    "key",
+    "partNumbers",
+    "uploadId"
+   ],
+   "query": [],
+   "required": [
+    "key",
+    "partNumbers",
+    "uploadId"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "PUT /apps/{appId}": {
+   "body": [
+    "description",
+    "name",
+    "tags"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "PUT /apps/{appId}/release-channels/{releaseChannelId}": {
+   "body": [
+    "bundleId",
+    "versionId"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "PUT /devices/{deviceId}": {
+   "body": [
+    "groupId",
+    "name",
+    "tags"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "PUT /groups/{groupId}": {
+   "body": [
+    "name",
+    "parentId"
+   ],
+   "query": [],
+   "required": [
+    "name",
+    "parentId"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "PUT /tags/{tagId}": {
+   "body": [
+    "name"
+   ],
+   "query": [],
+   "required": [
+    "name"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "PUT /themes/{themeId}": {
+   "body": [
+    "accent1",
+    "accent2",
+    "accent3",
+    "background1",
+    "background2",
+    "name",
+    "text"
+   ],
+   "query": [],
+   "required": [
+    "accent1",
+    "accent2",
+    "accent3",
+    "background1",
+    "background2",
+    "name",
+    "text"
+   ],
+   "success": [
+    200
+   ]
+  },
+  "PUT /users/{userId}": {
+   "body": [
+    "defaultRoleId",
+    "firstName",
+    "groupRoles",
+    "lastName"
+   ],
+   "query": [],
+   "required": [],
+   "success": [
+    200
+   ]
+  },
+  "PUT /videos/{videoId}": {
+   "body": [
+    "audioEncoding",
+    "description",
+    "name",
+    "tags",
+    "videoDisplay",
+    "videoMapping",
+    "videoPacking",
+    "videoType"
+   ],
+   "query": [],
+   "required": [
+    "audioEncoding",
+    "description",
+    "name",
+    "tags",
+    "videoType"
+   ],
+   "success": [
+    200
+   ]
+  }
+ },
+ "source": "https://api.xrdm.app/api/v3/docs.json"
+}
