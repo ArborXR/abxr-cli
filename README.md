@@ -329,7 +329,21 @@ Automations run inside the CLI using the public API, so an automation only does 
     * --interval: Seconds between checks, overriding the file's `interval` (at least 5).
     * --once: Check once and exit, for running from a scheduler.
     * --dry-run: Log what each automation would do, without doing anything.
-* Description: Runs the automations in the file, logging one line for each task done, refused or skipped. Without `--once` it checks every interval until stopped with Ctrl+C. The file is checked first: a typo, an unknown key or a group ID that isn't in the organization stops the command with an error. The API token needs permission to view devices and groups, and to do the tasks the file uses (remote launch, reboot).
+* Description: Runs the automations in the file, logging one line for each task done, refused or skipped. Without `--once` it checks every interval until stopped with Ctrl+C. The file is checked first: typos, unknown keys and group IDs that aren't in the organization stop the command, with every problem listed. The API token needs permission to view devices and groups, and to do the tasks the file uses (remote launch, reboot).
+
+##### validate
+* Usage:
+`abxr-cli automations validate config [--check-groups]`
+* Positional Arguments:
+    * `config`: Path to the automations YAML file.
+* Optional Arguments:
+    * --check-groups: Also check that the file's group IDs exist in your organization. Needs an API token.
+* Description: Checks the file without running it and without an API token (unless `--check-groups`). It lists every problem it finds and exits with code 1, or summarizes what each automation will do. Useful in CI before deploying a file.
+
+##### reference
+* Usage:
+`abxr-cli automations reference`
+* Description: Prints everything an automations file can contain: the file's settings, and every trigger and task with a one-line description and an example. Needs no API token.
 
 #### Configuration file
 
@@ -442,7 +456,7 @@ Automations without `when:` are refused in the long-running mode, where they wou
 
 #### Adding triggers and tasks
 
-Triggers live in `abxr/automation_triggers.py` and tasks in `abxr/automation_tasks.py`. Each is a small class registered under its key in the file, and each module's docstring shows a complete example. A new trigger only has to say, for one device from the device list, whether the trigger holds right now; a new task only has to do one thing for one device. The engine takes care of targeting, combining triggers, running task lists, firing once per occurrence, retries, offline devices, the per-device limit and logging.
+Triggers live in `abxr/automation_triggers.py` and tasks in `abxr/automation_tasks.py`. Each is a small class registered under its key in the file, with a `summary` and an `example` that `automations reference` shows (the tests load every example), and each module's docstring shows a complete example. A new trigger only has to say, for one device from the device list, whether the trigger holds right now; a new task only has to do one thing for one device. The engine takes care of targeting, combining triggers, running task lists, firing once per occurrence, retries, offline devices, the per-device limit and logging.
 
 
 ## CLI Usage Examples
@@ -568,6 +582,14 @@ Remove a label from a bundle:
 `abxr-cli app_bundles update_label 789e1234-e89b-12d3-a456-426614174000 --clear`
 
 ### Running automations
+
+See every trigger and task a file can use:
+
+`abxr-cli automations reference`
+
+Check a file for mistakes, without an API token:
+
+`abxr-cli automations validate automations.yml`
 
 Check the file and see what each automation would do right now, without doing anything:
 
