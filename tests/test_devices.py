@@ -1,3 +1,5 @@
+import pytest
+
 from abxr.devices import DevicesService
 from tests.conftest import make_response
 
@@ -108,12 +110,45 @@ def test_migrate_to_org(mocker):
     }
 
 
-def test_attach_tags(mocker):
+@pytest.mark.parametrize("method, action", [("attach_tags_to_device", "attach"), ("detach_tags_from_device", "detach")])
+def test_tags_are_patched(mocker, method, action):
     svc = _service(mocker)
-    svc.client.post.return_value = make_response({"tags": ["a", "b"]})
+    svc.client.patch.return_value = make_response(status_code=204, content=b"")
 
-    svc.attach_tags_to_device("d1", ["a", "b"])
+    assert getattr(svc, method)("d1", ["a", "b"]) is None
 
-    args, kwargs = svc.client.post.call_args
-    assert args[0] == "https://api.xrdm.app/api/v3/devices/d1/tags/attach"
-    assert kwargs["json"] == {"tags": ["a", "b"]}
+    svc.client.patch.assert_called_once_with(
+        f"https://api.xrdm.app/api/v3/devices/d1/tags/{action}",
+        json={"tags": ["a", "b"]},
+        headers=svc.headers,
+    )
+    svc.client.post.assert_not_called()
+
+
+@pytest.mark.parametrize("method, resource", [
+    ("remove_release_channel_from_device", "release-channels"),
+    ("remove_file_from_device", "files"),
+    ("remove_video_from_device", "videos"),
+])
+def test_removals_put_the_id_in_the_path(mocker, method, resource):
+    svc = _service(mocker)
+    svc.client.delete.return_value = make_response(status_code=204, content=b"")
+
+    assert getattr(svc, method)("d1", "x1") is None
+
+    svc.client.delete.assert_called_once_with(
+        f"https://api.xrdm.app/api/v3/devices/d1/{resource}/x1",
+        headers=svc.headers,
+    )
+
+
+def test_clear_package_data(mocker):
+    svc = _service(mocker)
+    svc.client.post.return_value = make_response(status_code=204, content=b"")
+
+    assert svc.clear_package_data("d1", "com.acme.app") is None
+
+    svc.client.post.assert_called_once_with(
+        "https://api.xrdm.app/api/v3/devices/d1/clear-data/packages/com.acme.app",
+        headers=svc.headers,
+    )

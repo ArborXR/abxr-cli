@@ -68,6 +68,14 @@ class DevicesService(ApiService):
 
         return self._parse_response(response)
 
+    def clear_package_data(self, device_id, package_name):
+        url = self._url('devices', device_id, 'clear-data', 'packages', package_name)
+
+        response = self.client.post(url, headers=self.headers)
+        response.raise_for_status()
+
+        return self._parse_response(response)
+
     def reboot_device(self, device_id):
         url = self._url('devices', device_id, 'reboot')
 
@@ -109,13 +117,9 @@ class DevicesService(ApiService):
         return self._parse_response(response)
 
     def remove_release_channel_from_device(self, device_id, release_channel_id):
-        url = self._url('devices', device_id, 'release-channels')
+        url = self._url('devices', device_id, 'release-channels', release_channel_id)
 
-        data = {
-            'releaseChannelId': release_channel_id
-        }
-
-        response = self.client.delete(url, json=data, headers=self.headers)
+        response = self.client.delete(url, headers=self.headers)
         response.raise_for_status()
 
         return self._parse_response(response)
@@ -137,13 +141,9 @@ class DevicesService(ApiService):
         return self._parse_response(response)
 
     def remove_file_from_device(self, device_id, file_id):
-        url = self._url('devices', device_id, 'files')
+        url = self._url('devices', device_id, 'files', file_id)
 
-        data = {
-            'fileId': file_id
-        }
-
-        response = self.client.delete(url, json=data, headers=self.headers)
+        response = self.client.delete(url, headers=self.headers)
         response.raise_for_status()
 
         return self._parse_response(response)
@@ -165,13 +165,9 @@ class DevicesService(ApiService):
         return self._parse_response(response)
 
     def remove_video_from_device(self, device_id, video_id):
-        url = self._url('devices', device_id, 'videos')
+        url = self._url('devices', device_id, 'videos', video_id)
 
-        data = {
-            'videoId': video_id
-        }
-
-        response = self.client.delete(url, json=data, headers=self.headers)
+        response = self.client.delete(url, headers=self.headers)
         response.raise_for_status()
 
         return self._parse_response(response)
@@ -196,10 +192,10 @@ class DevicesService(ApiService):
             'tags': tags
         }
 
-        response = self.client.post(url, json=data, headers=self.headers)
+        response = self.client.patch(url, json=data, headers=self.headers)
         response.raise_for_status()
 
-        return response.json()
+        return self._parse_response(response)
 
     def detach_tags_from_device(self, device_id, tags):
         url = self._url('devices', device_id, 'tags', 'detach')
@@ -208,10 +204,10 @@ class DevicesService(ApiService):
             'tags': tags
         }
 
-        response = self.client.post(url, json=data, headers=self.headers)
+        response = self.client.patch(url, json=data, headers=self.headers)
         response.raise_for_status()
 
-        return response.json()
+        return self._parse_response(response)
 
 
 
