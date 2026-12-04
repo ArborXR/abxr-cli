@@ -1,9 +1,19 @@
+import argparse
+import json
+import sys
 import textwrap
+import threading
 from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 import requests
+from requests.adapters import Retry
 
+from abxr import automations as automations_module
+from abxr import cli
 from abxr.automation_tasks import TASKS, LaunchApp, Reboot
 from abxr.automation_triggers import TRIGGERS, Always, BatteryBelow, ForegroundApp, Trigger
 from abxr.automations import (
@@ -11,10 +21,12 @@ from abxr.automations import (
     DEVICE_ACTION_WINDOW_SEC,
     Automation,
     AutomationEngine,
+    CommandHandler,
     check_can_loop,
     check_groups_exist,
     load_config,
 )
+from abxr.devices import DevicesService
 from tests.conftest import make_response
 
 
@@ -441,6 +453,45 @@ class TestRetryAfter:
         # 5 in the first 10 minutes, then 5 more as those age out of the window: limited, but never abandoned
         assert service.launch_package.call_count == 2 * DEVICE_ACTION_LIMIT
 
+    def test_a_headset_that_reboots_back_into_the_trigger_is_tried_again(self, mocker):
+        """The launch was accepted while the headset was going down; it comes back still in the trigger app."""
+        clock = FakeClock()
+        engine, service, logs = engine_for(mocker, org_automation(retry_after=60), clock=clock)
+
+        engine.check(self.STILL_THERE)
+        clock.now += 30
+        engine.check([device("d1", running=TRAINER, online=False)])
+        clock.now += 40
+        engine.check(self.STILL_THERE)
+
+        assert service.launch_package.call_count == 2
+        assert logs[-1].endswith("launch com.acme.companion (attempt 2): done")
+
+    def test_without_retry_after_a_reboot_back_into_the_trigger_does_not_fire_again(self, mocker):
+        clock = FakeClock()
+        engine, service, _ = engine_for(mocker, org_automation(), clock=clock)
+
+        engine.check(self.STILL_THERE)
+        clock.now += 30
+        engine.check([device("d1", running=TRAINER, online=False)])
+        clock.now += 40
+        engine.check(self.STILL_THERE)
+
+        assert service.launch_package.call_count == 1
+
+    def test_a_reboot_into_another_app_ends_the_occurrence(self, mocker):
+        clock = FakeClock()
+        engine, service, logs = engine_for(mocker, org_automation(retry_after=60), clock=clock)
+
+        engine.check(self.STILL_THERE)
+        engine.check([device("d1", running=TRAINER, online=False)])
+        engine.check([device("d1", running=COMPANION)])
+        clock.now += 5
+        engine.check(self.STILL_THERE)
+
+        assert service.launch_package.call_count == 2
+        assert "attempt" not in logs[-1]
+
     def test_dry_run_shows_the_retries(self, mocker):
         clock = FakeClock()
         engine, _, logs = engine_for(mocker, org_automation(retry_after=60), dry_run=True, clock=clock)
@@ -559,3 +610,256 @@ class TestRun:
             engine.run(15, sleep=sleep)
 
         sleep.assert_called_with(11)
+
+
+# --- The `automations run` command ---------------------------------------------------------------------------------
+
+LAUNCH_ON_DEVICE = "name: A, when: {foreground_app: x}, then: {launch_app: y}, targets: {devices: [d1]}"
+LAUNCH_ON_GROUP = "name: A, when: {foreground_app: x}, then: {launch_app: y}, targets: {groups: [g1]}"
+REBOOT_EVERY_RUN = "name: Nightly, then: {reboot: true}, targets: {devices: [d1]}"
+
+
+def run_args(config, **overrides):
+    args = dict(automations_command="run", config=config, interval=None, once=False, dry_run=False,
+                silent=True, url="https://api.xrdm.app", token="tok")
+    args.update(overrides)
+    return argparse.Namespace(**args)
+
+
+@pytest.fixture
+def no_api(mocker):
+    """Replace the API services and the engine's loop, so the command runs without a network."""
+    groups = mocker.patch.object(automations_module, "GroupsService")
+    groups.return_value.get_all_groups.return_value = [{"id": "g1"}]
+    devices = mocker.patch.object(automations_module, "DevicesService")
+    run = mocker.patch.object(AutomationEngine, "run", autospec=True)
+    return SimpleNamespace(groups=groups, devices=devices, run=run)
+
+
+class TestRunCommand:
+    def test_runs_the_file_at_its_interval(self, tmp_path, no_api):
+        path = write_config(tmp_path, f"interval: 30\nautomations: [{{{LAUNCH_ON_DEVICE}}}]")
+
+        CommandHandler(run_args(path)).run()
+
+        engine, interval = no_api.run.call_args.args
+        assert interval == 30
+        assert no_api.run.call_args.kwargs == {"once": False}
+        assert engine.dry_run is False
+
+    def test_interval_flag_overrides_the_file(self, tmp_path, no_api):
+        path = write_config(tmp_path, f"interval: 30\nautomations: [{{{LAUNCH_ON_DEVICE}}}]")
+
+        CommandHandler(run_args(path, interval=20)).run()
+
+        assert no_api.run.call_args.args[1] == 20
+
+    def test_interval_flag_is_validated(self, tmp_path, no_api):
+        path = one_automation(tmp_path, LAUNCH_ON_DEVICE)
+
+        with pytest.raises(ValueError, match="--interval: expected a whole number, at least 5"):
+            CommandHandler(run_args(path, interval=2)).run()
+
+        no_api.run.assert_not_called()
+
+    def test_without_when_is_refused_before_any_api_call(self, tmp_path, no_api):
+        path = one_automation(tmp_path, REBOOT_EVERY_RUN)
+
+        with pytest.raises(ValueError, match="automation 'Nightly' has no when:"):
+            CommandHandler(run_args(path)).run()
+
+        no_api.groups.assert_not_called()
+        no_api.devices.assert_not_called()
+        no_api.run.assert_not_called()
+
+    def test_without_when_runs_with_once(self, tmp_path, no_api):
+        path = one_automation(tmp_path, REBOOT_EVERY_RUN)
+
+        CommandHandler(run_args(path, once=True)).run()
+
+        assert no_api.run.call_args.kwargs == {"once": True}
+
+    def test_groups_are_checked_only_when_an_automation_targets_them(self, tmp_path, no_api):
+        CommandHandler(run_args(one_automation(tmp_path, LAUNCH_ON_DEVICE))).run()
+        no_api.groups.assert_not_called()
+
+        CommandHandler(run_args(one_automation(tmp_path, LAUNCH_ON_GROUP))).run()
+        no_api.groups.return_value.get_all_groups.assert_called_once_with()
+
+    def test_an_unknown_group_stops_the_run(self, tmp_path, no_api):
+        no_api.groups.return_value.get_all_groups.return_value = [{"id": "other"}]
+        path = one_automation(tmp_path, LAUNCH_ON_GROUP)
+
+        with pytest.raises(ValueError, match=r"group\(s\) not found in this organization: g1"):
+            CommandHandler(run_args(path)).run()
+
+        no_api.run.assert_not_called()
+
+    def test_ctrl_c_stops_cleanly(self, tmp_path, no_api, capsys):
+        no_api.run.side_effect = KeyboardInterrupt
+        path = one_automation(tmp_path, LAUNCH_ON_DEVICE)
+
+        CommandHandler(run_args(path)).run()
+
+        assert capsys.readouterr().out.rstrip().endswith("Stopped.")
+
+    def test_prints_a_summary_unless_silent(self, tmp_path, no_api, capsys):
+        path = one_automation(tmp_path, LAUNCH_ON_DEVICE)
+
+        CommandHandler(run_args(path, silent=True)).run()
+        assert capsys.readouterr().out == ""
+
+        CommandHandler(run_args(path, silent=False, dry_run=True)).run()
+        out = capsys.readouterr().out
+        assert ("Running 1 automation, checking every 15 seconds until stopped with Ctrl+C "
+                "(dry run: nothing is done)") in out
+        assert "A: when x is open, launch y on 1 device" in out
+
+
+class TestCommandLine:
+    def test_flags_reach_the_engine(self, tmp_path, no_api, monkeypatch):
+        path = one_automation(tmp_path, LAUNCH_ON_DEVICE)
+        monkeypatch.setattr(sys, "argv", ["abxr-cli", "-t", "tok", "-s", "automations", "run", path,
+                                          "--interval", "20", "--once", "--dry-run"])
+
+        cli.main()
+
+        engine, interval = no_api.run.call_args.args
+        assert (interval, no_api.run.call_args.kwargs, engine.dry_run) == (20, {"once": True}, True)
+
+    def test_dry_run_also_accepts_an_underscore(self, tmp_path, no_api, monkeypatch):
+        path = one_automation(tmp_path, LAUNCH_ON_DEVICE)
+        monkeypatch.setattr(sys, "argv", ["abxr-cli", "-t", "tok", "-s", "automations", "run", path, "--dry_run"])
+
+        cli.main()
+
+        assert no_api.run.call_args.args[0].dry_run is True
+
+    def test_a_bad_file_is_reported_with_exit_code_1(self, tmp_path, no_api, monkeypatch, capsys):
+        path = one_automation(tmp_path, "name: A, when: {foreground_ap: x}, then: {launch_app: y}, "
+                                        "targets: {organization: true}")
+        monkeypatch.setattr(sys, "argv", ["abxr-cli", "-t", "tok", "automations", "run", path])
+
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main()
+
+        assert exit_info.value.code == 1
+        assert "Error: " in capsys.readouterr().out
+        no_api.run.assert_not_called()
+
+
+# --- Through the real HTTP layer -----------------------------------------------------------------------------------
+
+class FakeV3Handler(BaseHTTPRequestHandler):
+    """Just enough of the v3 API for a check: the device list, two devices a page, and launches.
+
+    server.devices_statuses scripts the device list's status codes, one per request (200 once it runs out), and
+    server.launch_replies maps a launch path to the (status, body) to answer with (204 otherwise).
+    """
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        self.server.requests.append(("GET", self.path, None, self.headers.get("Authorization")))
+        if url.path != "/api/v3/devices":
+            return self._reply(404, {"message": "Not Found"})
+
+        status = self.server.devices_statuses.pop(0) if self.server.devices_statuses else 200
+        if status != 200:
+            return self._reply(status, {"message": "Unauthenticated." if status == 401 else "Service Unavailable"})
+
+        page = int(parse_qs(url.query).get("page", ["1"])[0])
+        devices = self.server.devices
+        more = page * 2 < len(devices)
+        self._reply(200, {
+            "data": devices[(page - 1) * 2: page * 2],
+            "links": {"next": f"{self.server.url}/api/v3/devices?per_page=2&page={page + 1}" if more else None},
+        })
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(length)) if length else None
+        self.server.requests.append(("POST", self.path, body, self.headers.get("Authorization")))
+        self._reply(*self.server.launch_replies.get(self.path, (204, None)))
+
+    def _reply(self, status, payload):
+        body = json.dumps(payload).encode() if payload is not None else b""
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def fake_api(mocker):
+    mocker.patch.object(Retry, "sleep")
+    server = HTTPServer(("127.0.0.1", 0), FakeV3Handler)
+    server.url = f"http://127.0.0.1:{server.server_address[1]}"
+    server.requests, server.devices, server.devices_statuses, server.launch_replies = [], [], [], {}
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def launch_path(device_id, package):
+    return f"/api/v3/devices/{device_id}/launch/packages/{package}"
+
+
+class TestThroughHttp:
+    def test_a_check_pages_through_devices_and_launches(self, fake_api):
+        fake_api.devices = [device("d1", running=TRAINER), device("d2", running=TRAINER),
+                            device("d3", running="com.home")]
+        fake_api.launch_replies = {
+            launch_path("d2", COMPANION): (422, {"message": "Cannot remote launch while in ArborXR Kiosk Mode."}),
+        }
+        logs = []
+        automation = org_automation(task=LaunchApp(COMPANION, quit_current_app=True))
+        engine = AutomationEngine([automation], DevicesService(fake_api.url, "tok"), log=logs.append)
+
+        engine.run(15, once=True)
+
+        assert [path for method, path, _, _ in fake_api.requests if method == "GET"] == [
+            "/api/v3/devices?per_page=100",
+            "/api/v3/devices?per_page=2&page=2",
+        ]
+        assert [(path, body) for method, path, body, _ in fake_api.requests if method == "POST"] == [
+            (launch_path("d1", COMPANION), {"shouldQuitCurrentApp": True}),
+            (launch_path("d2", COMPANION), {"shouldQuitCurrentApp": True}),
+        ]
+        assert {auth for _, _, _, auth in fake_api.requests} == {"Bearer tok"}
+        assert logs == [
+            "[Companion] Headset d1 (SN-d1) opened com.acme.trainer; "
+            "launch com.acme.companion, closing the current app: done",
+            "[Companion] Headset d2 (SN-d2) opened com.acme.trainer; "
+            "launch com.acme.companion, closing the current app: refused: 422 Cannot remote launch while in "
+            "ArborXR Kiosk Mode.",
+        ]
+
+    def test_a_transient_error_listing_devices_is_retried_by_the_http_layer(self, fake_api):
+        fake_api.devices = [device("d1", running=TRAINER)]
+        fake_api.devices_statuses = [503]
+        logs = []
+        engine = AutomationEngine([org_automation()], DevicesService(fake_api.url, "tok"), log=logs.append)
+
+        engine.run(15, once=True)
+
+        assert [path for method, path, _, _ in fake_api.requests if method == "GET"] == [
+            "/api/v3/devices?per_page=100",
+            "/api/v3/devices?per_page=100",
+        ]
+        assert [path for method, path, _, _ in fake_api.requests if method == "POST"] == [launch_path("d1", COMPANION)]
+        assert logs[-1].endswith(": done")
+
+    def test_a_rejected_token_stops_the_run(self, fake_api):
+        fake_api.devices_statuses = [401]
+        engine = AutomationEngine([org_automation()], DevicesService(fake_api.url, "tok"), log=[].append)
+
+        with pytest.raises(requests.HTTPError) as error:
+            engine.run(15, sleep=lambda seconds: None)
+
+        assert error.value.response.status_code == 401
