@@ -77,6 +77,39 @@ class AppsService(ApiService):
 
         return response.json()
 
+    def _wait_until_available(self, app_id, version_id, max_wait_time_sec, pbar):
+        """Poll until the uploaded version finishes server processing.
+
+        A max_wait_time_sec of 0 or less waits with no limit. Raises if the
+        server reports an error, or if the limit passes before the version is
+        available, so callers never mistake a still-processing version for a
+        usable one.
+        """
+        waited_sec = 0
+
+        while True:
+            versions = self.get_all_versions_for_app(app_id)
+            version = next((v for v in versions if v['id'] == version_id), None)
+            if version is None:
+                raise Exception(f"Version {version_id} not found for uploaded app {app_id}.")
+
+            status = version['status']
+            if status == 'available':
+                return
+            if status == 'error':
+                raise Exception(f"Upload failed server processing for version {version_id} of app {app_id}.")
+
+            if 0 < max_wait_time_sec <= waited_sec:
+                raise TimeoutError(
+                    f"Version {version_id} of app {app_id} was uploaded, but the server was still "
+                    f"processing it (status '{status}') after {waited_sec} seconds. Raise --wait_time, "
+                    f"or pass --wait_time 0 to wait with no limit."
+                )
+
+            pbar.set_description(f'Been waiting for upload to complete for {waited_sec} seconds')
+            time.sleep(1)
+            waited_sec += 1
+
     def upload_file(self, app_id, file_path, version_number, release_notes, silent, wait, max_wait_time_sec=60, app_build_type="standalone", release_channel_id=None, new_release_channel_title=None):
         file = MultipartFileS3(file_path)
 
@@ -110,33 +143,8 @@ class AppsService(ApiService):
 
             complete_response = self._complete_upload(app_id, version_id, upload_id, key, uploaded_parts, version_number, release_notes)
 
-            total_time_sec = 0
-            wait_indefinitely = max_wait_time_sec <= 0
-
-            if wait_indefinitely:
-                max_wait_time_sec = 1
-
-            status = None
-
             if wait:
-                while status != 'available' and total_time_sec < max_wait_time_sec:
-                    versions = self.get_all_versions_for_app(app_id)
-                    version = next((v for v in versions if v['id'] == version_id), None)
-                    if version:
-                        status = version['status']
-                        if status == 'available':
-                            break
-                        elif status == 'error':
-                            raise Exception(f"Upload failed server processing for version {version_id} of app {app_id}.")
-                    else:
-                        raise Exception(f"Version {version_id} not found for uploaded app {app_id}.")
-
-                    pbar.set_description(f'Been waiting for upload to complete for {total_time_sec} seconds')
-                    time.sleep(1)
-                    total_time_sec += 1
-
-                    if wait_indefinitely:
-                        max_wait_time_sec += 1
+                self._wait_until_available(app_id, version_id, max_wait_time_sec, pbar)
 
             # Include appBundleId in response if it was created
             if app_bundle_id:

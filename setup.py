@@ -6,7 +6,7 @@ from setuptools import setup
 
 setup(
     name = 'abxrcli',
-    version = '1.0.2',
+    version = '1.0.3',
     packages = ['abxr'],
     entry_points = {
         'console_scripts': [

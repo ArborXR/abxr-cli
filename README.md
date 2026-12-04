@@ -95,23 +95,26 @@ These commands manage app-related operations.
 
 ##### release_channel_set_version
 * Usage:
-`abxr-cli apps release_channel_set_version app_id [--release_channel_id RELEASE_CHANNEL_ID] [--version_id VERSION_ID]`
+`abxr-cli apps release_channel_set_version app_id --release_channel_id RELEASE_CHANNEL_ID (--version_id VERSION_ID | --bundle_id BUNDLE_ID)`
 * Positional Argument:
     * `app_id`: The unique identifier of the app.
-* Optional Arguments:
-    * --release_channel_id: The identifier for the release channel.
+* Arguments:
+    * --release_channel_id: The identifier for the release channel (required).
     * --version_id: The version identifier to set for the channel.
-* Description: Assign a specific version to a release channel.
+    * --bundle_id: The app bundle identifier to set for the channel. Give either --version_id or --bundle_id, not both.
+* Description: Assign a specific version or app bundle to a release channel. A newly uploaded version can only be assigned once the server has finished processing it; until then this command fails with a 422 validation error. When scripting an upload followed by this command, pass `--wait` to `apps upload` so it returns only once the version is available, or assign the channel during the upload with `--release-channel-id`.
 
 ##### upload
 * Usage:
-`abxr-cli apps upload app_id filename [--version VERSION] [--notes NOTES] [--release-channel-id ID | --new-release-channel-title TITLE]`
+`abxr-cli apps upload app_id filename [--version_number VERSION] [--notes NOTES] [--wait] [--wait_time SECONDS] [--release-channel-id ID | --new-release-channel-title TITLE]`
 * Positional Arguments:
     * `app_id`: The unique identifier of the app.
 	* `filename`: Local path of the APK/ZIP (apk+obb) file to upload.
 * Optional Arguments:
-	* -v, --version: Version number (note that the Uploaded APK itself can override this value).
+	* --version_number: Version number (note that the Uploaded APK itself can override this value).
 	* -n, --notes: Release notes for the new version.
+	* -w, --wait: After the upload, wait until the server has finished processing the version and it is available. If it is still processing when --wait_time runs out, the command exits with an error (the upload itself is kept). Applies to APK uploads; it has no effect when a ZIP is uploaded as an app bundle.
+	* --wait_time: Maximum number of seconds `--wait` waits (default 60). Use 0 to wait with no limit.
 	* --release-channel-id: ID of existing release channel to associate with this version.
 	* --new-release-channel-title: Title for a new release channel to create and associate with this version.
 * Description: Upload a new version of an app (APK/ZIP only). To upload an app bundle with associated files, use the `app_bundles upload` command. You can optionally associate the upload with a release channel using either --release-channel-id or --new-release-channel-title (mutually exclusive).
@@ -330,7 +333,11 @@ These examples assume you have set the `ABXR_API_TOKEN` in your environment.
 
 Basic upload:
 
-`abxr-cli apps upload 123e4567-e89b-12d3-a456-426614174000 /path/to/app.apk --version 1.2.3 --notes "Bug fixes and performance improvements"`
+`abxr-cli apps upload 123e4567-e89b-12d3-a456-426614174000 /path/to/app.apk --version_number 1.2.3 --notes "Bug fixes and performance improvements"`
+
+Upload and wait up to 10 minutes for the version to finish processing (useful in CI before running `release_channel_set_version`):
+
+`abxr-cli apps upload 123e4567-e89b-12d3-a456-426614174000 /path/to/app.apk --wait --wait_time 600`
 
 Upload to an existing release channel:
 
