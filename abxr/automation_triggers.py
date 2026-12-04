@@ -8,31 +8,36 @@
 
 A trigger looks at one device, as the v3 device list returns it, and says whether the device is in an occurrence of
 the trigger right now. The engine fires an automation for a device when its occurrence changes from none (or a
-different one) to one, so a trigger decides what counts as a new occurrence through the key it returns.
+different one) to one, so a trigger decides what counts as a new occurrence through the key it returns. Several
+triggers under one `when:` must all hold (see AllOf).
 
 To add a trigger:
 
-    @trigger("storage_below_gb")            # the key under `when:`
+    @trigger("on_wifi")                     # the key under `when:`
     @dataclass(frozen=True)
-    class StorageBelow(Trigger):
-        gigabytes: int
+    class OnWifi(Trigger):
+        summary = "The device is on a Wi-Fi network, by name."    # for `automations reference`
+        example = "on_wifi: School-WiFi"                           # checked by the tests
+        ssid: str
 
         @classmethod
         def from_config(cls, value, options, where):
-            return cls(gigabytes=automation_config.whole_number(value, f"{where}: {cls.key}", minimum=1))
+            return cls(ssid=automation_config.text(value, f"{where}: {cls.key}"))
 
         def occurrence(self, device):        # a key while it holds, None otherwise
-            free = device.get('storageSpaceFreeBytes')
-            return "low" if free is not None and free < self.gigabytes * 1024 ** 3 else None
+            return "on" if device.get('ssid') == self.ssid else None
 
-        def describe(self):                  # for the startup summary
-            return f"when free storage is below {self.gigabytes} GB"
+        def describe(self):                  # for the startup summary, after "when"
+            return f"it is on the Wi-Fi network {self.ssid}"
 
         def explain(self, device):           # for the log line when it fires
-            return "is low on storage"
+            return f"joined {self.ssid}"
 
-Options a trigger accepts besides its own key go in `options` and arrive in `from_config`. Add tests in
-tests/test_automations.py and a line for it in the README's automations section.
+`summary` and `example` show it in `abxr-cli automations reference`; the tests load every example. Options a
+trigger accepts besides its own key go in `options` and arrive in `from_config`. A trigger about a
+device's connection or session, whose occurrence should end when the device goes offline, sets
+`resets_when_offline = True`. Add tests in tests/test_automations.py and a line for it in the README's automations
+section.
 """
 
 from dataclasses import dataclass
@@ -41,6 +46,8 @@ from abxr import automation_config
 
 
 TRIGGERS = {}
+
+GIGABYTE = 1000 ** 3
 
 
 def trigger(key):
@@ -55,6 +62,11 @@ def trigger(key):
 class Trigger:
     key = None
     options = ()
+    summary = None   # one line for `automations reference`
+    example = None   # the trigger as it's written under when:, for `automations reference`
+    # The engine leaves offline devices out, keeping what it knew about them. A trigger whose occurrences are about
+    # being connected, such as comes_online, sets this so going offline ends the occurrence instead.
+    resets_when_offline = False
 
     @classmethod
     def from_config(cls, value, options, where):
@@ -68,8 +80,8 @@ class Trigger:
         raise NotImplementedError
 
     def describe(self):
-        """The trigger as a phrase for the startup summary, such as 'when com.acme.trainer is open'; None if it
-        has nothing to say."""
+        """The condition as a phrase to follow "when", such as 'com.acme.trainer is open'; None if it has nothing
+        to say."""
         raise NotImplementedError
 
     def explain(self, device):
@@ -77,10 +89,22 @@ class Trigger:
         raise NotImplementedError
 
 
+def _true_only(value, where):
+    if automation_config.boolean(value, where) is not True:
+        raise ValueError(f"{where}: expected true (to turn the automation off, set enabled: false)")
+    return True
+
+
+def _running_app(device):
+    return (device.get('runningApp') or {}).get('packageName')
+
+
 @trigger("foreground_app")
 @dataclass(frozen=True)
 class ForegroundApp(Trigger):
     """Holds while the app, by package name, is in the foreground. Each stay in the app is one occurrence."""
+    summary = "An app is in the foreground, by package name. Fires each time a device opens it."
+    example = "foreground_app: com.acme.trainer"
     package: str
 
     @classmethod
@@ -88,20 +112,46 @@ class ForegroundApp(Trigger):
         return cls(package=automation_config.text(value, f"{where}: {cls.key}"))
 
     def occurrence(self, device):
-        running = (device.get('runningApp') or {}).get('packageName')
-        return "open" if running == self.package else None
+        return "open" if _running_app(device) == self.package else None
 
     def describe(self):
-        return f"when {self.package} is open"
+        return f"{self.package} is open"
 
     def explain(self, device):
         return f"opened {self.package}"
+
+
+@trigger("not_in_app")
+@dataclass(frozen=True)
+class NotInApp(Trigger):
+    """Holds while a device's foreground app is known and isn't this one. Each time away from it is one
+    occurrence, so pairing it with launch_app for the same package keeps devices in that app."""
+    summary = ("The foreground app is known and isn't this one. With launch_app for the same package, keeps "
+               "devices in an app.")
+    example = "not_in_app: com.acme.trainer"
+    package: str
+
+    @classmethod
+    def from_config(cls, value, options, where):
+        return cls(package=automation_config.text(value, f"{where}: {cls.key}"))
+
+    def occurrence(self, device):
+        running = _running_app(device)
+        return "away" if running is not None and running != self.package else None
+
+    def describe(self):
+        return f"{self.package} is not in the foreground"
+
+    def explain(self, device):
+        return f"is in {_running_app(device)} instead of {self.package}"
 
 
 @trigger("battery_below")
 @dataclass(frozen=True)
 class BatteryBelow(Trigger):
     """Holds while the battery is below a percentage. Each dip below it is one occurrence."""
+    summary = "The battery is below a percentage (1 to 100)."
+    example = "battery_below: 20"
     percent: int
 
     @classmethod
@@ -113,15 +163,155 @@ class BatteryBelow(Trigger):
         return "low" if level is not None and level < self.percent else None
 
     def describe(self):
-        return f"when the battery is below {self.percent}%"
+        return f"the battery is below {self.percent}%"
 
     def explain(self, device):
         return f"battery at {device.get('batteryPercentage')}%"
 
 
+@trigger("charging")
+@dataclass(frozen=True)
+class Charging(Trigger):
+    """`charging: true` holds while the device is charging, `charging: false` while it isn't. Each time it's put on
+    (or taken off) charge is one occurrence."""
+    summary = "The device is charging (true) or isn't (false)."
+    example = "charging: true"
+    charging: bool
+
+    @classmethod
+    def from_config(cls, value, options, where):
+        return cls(charging=automation_config.boolean(value, f"{where}: {cls.key}"))
+
+    def occurrence(self, device):
+        return "match" if device.get('batteryCharging') is self.charging else None
+
+    def describe(self):
+        return "it is put on charge" if self.charging else "it is taken off charge"
+
+    def explain(self, device):
+        return "started charging" if self.charging else "stopped charging"
+
+
+@trigger("storage_below_gb")
+@dataclass(frozen=True)
+class StorageBelow(Trigger):
+    """Holds while free storage is below a number of gigabytes (1,000,000,000 bytes each)."""
+    summary = "Free storage is below a number of gigabytes (1,000,000,000 bytes each)."
+    example = "storage_below_gb: 5"
+    gigabytes: int
+
+    @classmethod
+    def from_config(cls, value, options, where):
+        return cls(gigabytes=automation_config.whole_number(value, f"{where}: {cls.key}", minimum=1))
+
+    def occurrence(self, device):
+        free = device.get('storageSpaceFreeBytes')
+        return "low" if free is not None and free < self.gigabytes * GIGABYTE else None
+
+    def describe(self):
+        return f"free storage is below {self.gigabytes} GB"
+
+    def explain(self, device):
+        return f"has {device.get('storageSpaceFreeBytes', 0) / GIGABYTE:.1f} GB free"
+
+
+@trigger("has_tag")
+@dataclass(frozen=True)
+class HasTag(Trigger):
+    """Holds while the device has the tag (matched exactly). Tagging a device in the portal can start an
+    automation; pair it with remove_tags so it runs once per tagging."""
+    summary = "The device has a tag, matched exactly. With remove_tags, acts once each time someone tags a device."
+    example = "has_tag: Needs reboot"
+    tag: str
+
+    @classmethod
+    def from_config(cls, value, options, where):
+        return cls(tag=automation_config.text(value, f"{where}: {cls.key}"))
+
+    def occurrence(self, device):
+        return "tagged" if self.tag in (device.get('tags') or []) else None
+
+    def describe(self):
+        return f"it has the tag {self.tag}"
+
+    def explain(self, device):
+        return f"has the tag {self.tag}"
+
+
+@trigger("comes_online")
+@dataclass(frozen=True)
+class ComesOnline(Trigger):
+    """Holds while the device is online; each time it connects is one occurrence. Written `comes_online: true`.
+
+    Devices already online at the first check count as coming online."""
+    summary = "The device is online. Fires each time it connects, including devices already online at the first check."
+    example = "comes_online: true"
+    resets_when_offline = True
+
+    @classmethod
+    def from_config(cls, value, options, where):
+        _true_only(value, f"{where}: {cls.key}")
+        return cls()
+
+    def occurrence(self, device):
+        return "online"
+
+    def describe(self):
+        return "it comes online"
+
+    def explain(self, device):
+        return "came online"
+
+
+@trigger("headset_worn")
+@dataclass(frozen=True)
+class HeadsetWorn(Trigger):
+    """`headset_worn: true` holds while the display is on, which on a Quest means someone is wearing it, and
+    `headset_worn: false` while it's off. Each time it's put on (or taken off) is one occurrence, and going offline
+    ends one."""
+    summary = "The display is on (true; on a Quest, someone is wearing it) or off (false)."
+    example = "headset_worn: true"
+    worn: bool
+    resets_when_offline = True
+
+    @classmethod
+    def from_config(cls, value, options, where):
+        return cls(worn=automation_config.boolean(value, f"{where}: {cls.key}"))
+
+    def occurrence(self, device):
+        return "match" if device.get('isInteractive') is self.worn else None
+
+    def describe(self):
+        return "the headset is put on" if self.worn else "the headset is taken off"
+
+    def explain(self, device):
+        return "was put on" if self.worn else "was taken off"
+
+
+@dataclass(frozen=True)
+class AllOf(Trigger):
+    """Several triggers under one `when:`: holds while all of them do, and its occurrence changes when any of
+    theirs does."""
+    triggers: tuple
+
+    @property
+    def resets_when_offline(self):
+        return any(t.resets_when_offline for t in self.triggers)
+
+    def occurrence(self, device):
+        keys = tuple(t.occurrence(device) for t in self.triggers)
+        return None if None in keys else keys
+
+    def describe(self):
+        return " and ".join(t.describe() for t in self.triggers)
+
+    def explain(self, device):
+        return ", ".join(t.explain(device) for t in self.triggers)
+
+
 @dataclass(frozen=True)
 class Always(Trigger):
-    """Used when an automation has no `when:`: it holds for every device, so the task runs on every targeted
+    """Used when an automation has no `when:`: it holds for every device, so the tasks run on every targeted
     device once per run. Only allowed with --once, where a scheduler decides when each run happens."""
 
     def occurrence(self, device):
