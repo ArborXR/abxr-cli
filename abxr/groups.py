@@ -130,10 +130,9 @@ class GroupsService(ApiService):
         return self._parse_response(response)
 
     def remove_file_from_group(self, group_id, file_id):
-        url = self._url('groups', group_id, 'files')
-        data = { 'fileId': file_id }
+        url = self._url('groups', group_id, 'files', file_id)
 
-        response = self.client.delete(url, json=data, headers=self.headers)
+        response = self.client.delete(url, headers=self.headers)
         response.raise_for_status()
 
         return self._parse_response(response)
@@ -148,10 +147,9 @@ class GroupsService(ApiService):
         return self._parse_response(response)
 
     def remove_video_from_group(self, group_id, video_id):
-        url = self._url('groups', group_id, 'videos')
-        data = { 'videoId': video_id }
+        url = self._url('groups', group_id, 'videos', video_id)
 
-        response = self.client.delete(url, json=data, headers=self.headers)
+        response = self.client.delete(url, headers=self.headers)
         response.raise_for_status()
 
         return self._parse_response(response)
