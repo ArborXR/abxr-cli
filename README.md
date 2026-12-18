@@ -379,7 +379,7 @@ Triggers (`when:`):
 | `charging` | the device is charging (`true`) or not (`false`) | `charging: true` |
 | `storage_below_gb` | free storage is below a number of gigabytes (1,000,000,000 bytes each) | `storage_below_gb: 5` |
 | `has_tag` | the device has the tag (matched exactly); pair with `remove_tags` to act once each time someone tags a device | `has_tag: Needs reboot` |
-| `enrolled_within_minutes` | the device enrolled (or re-enrolled) within the last number of minutes; it fires once per enrollment, for offline devices too (see below) | `enrolled_within_minutes: 60` |
+| `enrolled_within_minutes` | the device enrolled (or re-enrolled) within the last number of minutes; it fires once per enrollment, and for offline devices too when no task needs the headset (see below) | `enrolled_within_minutes: 60` |
 | *(no `when:`)* | always: the tasks are done on every targeted device | |
 
 Several triggers under one `when:` must all hold. The automation fires when they all start to hold, and again each time one of them stops and starts again while the others still hold:
@@ -441,7 +441,7 @@ automations:
     targets: {groups: [<group new headsets enroll into>]}
 ```
 
-It reads the device's enrollment date (`enrollmentDate`, the last enrollment), which the server records, so it also counts devices that went offline after enrolling. Each enrollment fires once, and re-enrolling a device (after a factory reset, say) fires again. When a long-running run starts, devices that enrolled within the window count as new, so a restarted run catches up on the enrollments it missed: choose the window for how long a run might be down. Run a new file with `--dry-run` first to see which devices it would move.
+It reads the device's enrollment date (`enrollmentDate`, the last enrollment), which the server records, so it also counts devices that went offline after enrolling, as long as every task works without the headset: `move_to_group`, the tag and release channel tasks, and `webhook`. With a task the headset has to carry out, such as `reboot` or `launch_app`, the automation waits until the device is online, since the portal's commands expire within minutes (a reboot after 2); a device that stays offline past the window is missed. Each enrollment fires once, and re-enrolling a device (after a factory reset, say) fires again. When a long-running run starts, devices that enrolled within the window count as new, so a restarted run catches up on the enrollments it missed: choose the window for how long a run might be down. Run a new file with `--dry-run` first to see which devices it would move.
 
 With `--once`, every run fires for each device still within the window, so set the window a little longer than the schedule's interval. Moving a device that's already in the group does nothing, and targeting the group devices enroll into means a moved device drops out of the automation.
 
@@ -466,7 +466,7 @@ Automations without `when:` are refused in the long-running mode, where they wou
 
 #### In both modes
 
-* Only online devices count. An offline device keeps its last state, so it doesn't fire again just for coming back online. The exceptions are `comes_online` and `headset_worn`, which are about the device's current session: going offline ends their occurrence, so they fire again when it reconnects. `enrolled_within_minutes` counts offline devices too, since it reads only what the server records; combined with a trigger that reads the device, such as `foreground_app`, only online devices count.
+* Only online devices count. An offline device keeps its last state, so it doesn't fire again just for coming back online. The exceptions are `comes_online` and `headset_worn`, which are about the device's current session: going offline ends their occurrence, so they fire again when it reconnects. `enrolled_within_minutes` counts offline devices too, since it reads only what the server records, unless a task needs the headset (`launch_app`, `clear_app_data`, `reboot`, `shutdown`) or another trigger reads the device, such as `foreground_app`.
 * If the API refuses a task, for example a launch on a device in ArborXR Kiosk Mode, the refusal is logged and the task isn't retried until the trigger fires again. `--dry-run` can't know about these refusals ahead of time.
 * Automations act on any one device at most 5 times in 10 minutes, so two automations that set off each other's trigger can't loop. A firing counts once however many tasks it does. `device_limit:` changes the numbers.
 

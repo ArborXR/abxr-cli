@@ -1619,6 +1619,49 @@ class TestNewlyEnrolledFiring:
         assert service.method_calls == [mocker.call.move_device_to_group("d1", TRAINING),
                                         mocker.call.move_device_to_group("d2", TRAINING)]
 
+    def test_a_task_the_headset_must_carry_out_waits_for_it_to_come_online(self, mocker, now):
+        """A reboot sent to a sleeping headset expires before it wakes, so the automation waits for the device."""
+        engine, service, logs = engine_for(mocker, new_devices_automation(task=Reboot()))
+
+        engine.check([device("d1", online=False, enrollmentDate=enrolled(3))])
+        service.reboot_device.assert_not_called()
+        assert logs == []
+
+        now.set(NOW + timedelta(minutes=10))
+        engine.check([device("d1", enrollmentDate=enrolled(3))])
+        service.reboot_device.assert_called_once_with("d1")
+
+    def test_one_task_that_needs_the_headset_holds_the_whole_list(self, mocker, now):
+        automation = new_devices_automation(tasks=(MoveToGroup(TRAINING), LaunchApp(COMPANION)))
+        engine, service, _ = engine_for(mocker, automation)
+
+        engine.check([device("d1", online=False, enrollmentDate=enrolled(3))])
+        assert service.method_calls == []
+
+        engine.check([device("d1", enrollmentDate=enrolled(3))])
+        assert service.method_calls == [mocker.call.move_device_to_group("d1", TRAINING),
+                                        mocker.call.launch_package("d1", COMPANION, False)]
+
+    def test_a_device_offline_until_the_window_ends_is_missed(self, mocker, now):
+        engine, service, _ = engine_for(mocker, new_devices_automation(task=Reboot()))
+
+        engine.check([device("d1", online=False, enrollmentDate=enrolled(3))])
+        now.set(NOW + timedelta(minutes=90))
+        engine.check([device("d1", enrollmentDate=enrolled(3))])
+
+        service.reboot_device.assert_not_called()
+
+    def test_which_tasks_need_the_headset(self):
+        assert {key for key, cls in TASKS.items() if not cls.needs_device} == {
+            "move_to_group", "add_tags", "remove_tags", "add_release_channel", "remove_release_channel", "webhook"}
+
+    def test_checks_offline_devices_only_for_server_side_tasks(self):
+        assert new_devices_automation().checks_offline_devices
+        assert new_devices_automation(tasks=(MoveToGroup(TRAINING), Webhook("https://hooks.example.com/x"))) \
+            .checks_offline_devices
+        assert not new_devices_automation(tasks=(MoveToGroup(TRAINING), Reboot())).checks_offline_devices
+        assert not org_automation(task=AddTags(("x",))).checks_offline_devices
+
     def test_offline_devices_are_still_skipped_when_another_condition_reads_the_device(self, mocker, now):
         trigger = AllOf((EnrolledWithin(60), ForegroundApp(TRAINER)))
         engine, service, _ = engine_for(mocker, new_devices_automation(trigger=trigger))

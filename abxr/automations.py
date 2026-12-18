@@ -70,6 +70,12 @@ class Automation:
             return True
         return not self.group_ids.isdisjoint(_group_chain(device.get('group')))
 
+    @property
+    def checks_offline_devices(self):
+        """Whether offline devices are checked: when the trigger reads only what the server records and no task
+        needs the headset to carry it out. Otherwise an offline device waits until it's back online."""
+        return self.trigger.counts_offline and not any(task.needs_device for task in self.tasks)
+
     def named_group_ids(self):
         """Every group the automation names: the groups it targets and the groups its tasks name."""
         return self.group_ids.union(*(task.group_ids() for task in self.tasks))
@@ -396,7 +402,8 @@ class AutomationEngine:
     Offline devices are left out and keep their state: everything the device list says about them is whatever they
     last reported. Triggers about being connected (resets_when_offline, such as comes_online) are the exception:
     going offline ends their occurrence. Triggers that read only what the server records (counts_offline, such as
-    enrolled_within_minutes) check offline devices like online ones.
+    enrolled_within_minutes) check offline devices like online ones, as long as no task needs the headset to carry
+    it out (needs_device, such as a reboot, whose command would expire before a sleeping headset saw it).
     """
 
     def __init__(self, automations, devices_service, dry_run=False, log=print, clock=time.monotonic,
@@ -449,7 +456,7 @@ class AutomationEngine:
             for device in devices:
                 if not automation.applies_to(device):
                     continue
-                if not device.get('isOnline') and not automation.trigger.counts_offline:
+                if not device.get('isOnline') and not automation.checks_offline_devices:
                     if automation.trigger.resets_when_offline and (automation.name, device['id']) in self._states:
                         self._states[(automation.name, device['id'])].reset()
                     continue

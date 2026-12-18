@@ -32,7 +32,9 @@ To add a task:
 task accepts besides its own key go in `options` and arrive in `from_config`, as `quit_current_app` does
 for `launch_app`. A task that finds nothing to do for a device returns a short reason instead of None, which the log
 shows in place of "done", as `move_to_group` does for a device already in the group. A task that names groups
-returns their IDs from `group_ids()`, so the command checks them before it runs. Add tests in
+returns their IDs from `group_ids()`, so the command checks them before it runs. A task that only changes what the
+server holds about the device (its group, tags, release channels), or doesn't touch it at all, sets
+`needs_device = False`, so triggers that count offline devices can use it on them. Add tests in
 tests/test_automations.py and a line for it in the README's automations section.
 """
 
@@ -73,6 +75,9 @@ class Task:
     options = ()
     summary = None   # one line for `automations reference`
     example = None   # the task as it's written under then:, for `automations reference`
+    # Whether the headset has to carry the task out, as it does a launch or a reboot. The portal sends those as
+    # commands that expire within minutes (a reboot after 2), so they're only sent to online devices.
+    needs_device = True
 
     @classmethod
     def from_config(cls, value, options, where):
@@ -202,6 +207,7 @@ class AddTags(Task):
     """Adds tags, by name, to the device. Written `add_tags: name` or `add_tags: [name, ...]`."""
     summary = "Adds tags, by name: one, or a list."
     example = "add_tags: [Room 4, Checked]"
+    needs_device = False
     tags: tuple
 
     @classmethod
@@ -221,6 +227,7 @@ class RemoveTags(Task):
     """Removes tags, by name, from the device. Written `remove_tags: name` or `remove_tags: [name, ...]`."""
     summary = "Removes tags, by name: one, or a list."
     example = "remove_tags: Needs reboot"
+    needs_device = False
     tags: tuple
 
     @classmethod
@@ -240,6 +247,7 @@ class AddReleaseChannel(Task):
     """Adds a release channel, by ID, to the device, so its app version is installed."""
     summary = "Adds a release channel, by ID, so its app version is installed."
     example = "add_release_channel: 9451f229-1833-4327-a708-e8a2a5c8d377"
+    needs_device = False
     release_channel_id: str
 
     @classmethod
@@ -259,6 +267,7 @@ class RemoveReleaseChannel(Task):
     """Removes a release channel, by ID, from the device."""
     summary = "Removes a release channel, by ID."
     example = "remove_release_channel: 9451f229-1833-4327-a708-e8a2a5c8d377"
+    needs_device = False
     release_channel_id: str
 
     @classmethod
@@ -284,6 +293,7 @@ class MoveToGroup(Task):
     summary = ("Moves the device to a group, by ID. The device keeps its name and tags; one already in the group is "
                "left alone. The group must be configured.")
     example = "move_to_group: 3f2c1a8e-5b7d-4e19-9c60-2a8d4f1b7e35"
+    needs_device = False
     group_id: str
 
     @classmethod
@@ -328,6 +338,7 @@ class Webhook(Task):
     summary = ("POSTs JSON about the device and what happened to a URL, such as a Slack incoming webhook. The ArborXR "
                "token is never sent, and only the host is logged.")
     example = "webhook: 'https://hooks.slack.com/services/T000/B000/XXXX'"
+    needs_device = False
     url: str
 
     @classmethod
