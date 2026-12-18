@@ -36,11 +36,14 @@ To add a trigger:
 `summary` and `example` show it in `abxr-cli automations reference`; the tests load every example. Options a
 trigger accepts besides its own key go in `options` and arrive in `from_config`. A trigger about a
 device's connection or session, whose occurrence should end when the device goes offline, sets
-`resets_when_offline = True`. Add tests in tests/test_automations.py and a line for it in the README's automations
-section.
+`resets_when_offline = True`. A trigger that reads only what the server records, not what the device last reported,
+can set `counts_offline = True` so offline devices are checked too, as enrolled_within_minutes does; the engine still
+waits for the device to be online when a task needs it (see Task.needs_device). Add tests in
+tests/test_automations.py and a line for it in the README's automations section.
 """
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from abxr import automation_config
 
@@ -67,6 +70,10 @@ class Trigger:
     # The engine leaves offline devices out, keeping what it knew about them. A trigger whose occurrences are about
     # being connected, such as comes_online, sets this so going offline ends the occurrence instead.
     resets_when_offline = False
+    # A trigger that reads only what the server records, such as when the device enrolled, sets this so the engine
+    # checks offline devices too: what it reads is as current for them as for online ones. The engine only does when
+    # every task works without the headset (Task.needs_device).
+    counts_offline = False
 
     @classmethod
     def from_config(cls, value, options, where):
@@ -97,6 +104,23 @@ def _true_only(value, where):
 
 def _running_app(device):
     return (device.get('runningApp') or {}).get('packageName')
+
+
+def _now():
+    """The current time in UTC; the tests replace it."""
+    return datetime.now(timezone.utc)
+
+
+def _parse_time(value):
+    """An ISO 8601 time from the API, such as 2026-12-18T15:02:03.123Z, as an aware datetime; None if it's missing
+    or can't be read. Python before 3.11 doesn't read the Z suffix, hence the replace."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 @trigger("foreground_app")
@@ -288,6 +312,46 @@ class HeadsetWorn(Trigger):
         return "was put on" if self.worn else "was taken off"
 
 
+@trigger("enrolled_within_minutes")
+@dataclass(frozen=True)
+class EnrolledWithin(Trigger):
+    """Holds while the device enrolled within the last number of minutes, by its enrollment date (the last
+    enrollment, so re-enrolling counts). Each enrollment is one occurrence, so a long-running run fires once for it;
+    anything that sees the device again within the window (a --once run, a restart, retry_after) fires again.
+
+    The server records the enrollment, so offline devices count too: a headset that enrolled and went to sleep
+    before the check still fires, as long as every task works without the headset (moving it to a group, tags,
+    release channels, a webhook). With a task it has to carry out, such as a reboot, it fires once the device is
+    back online within the window. When a run starts, devices that enrolled within the window count as new, which is
+    how a restarted run catches up on enrollments it missed."""
+    summary = ("The device enrolled (or re-enrolled) within the last number of minutes. A long-running run fires "
+               "once per enrollment; --once runs and restarts fire again within the window. Offline devices count "
+               "when no task needs the headset, such as move_to_group or tags.")
+    example = "enrolled_within_minutes: 60"
+    minutes: int
+    counts_offline = True
+
+    @classmethod
+    def from_config(cls, value, options, where):
+        return cls(minutes=automation_config.whole_number(value, f"{where}: {cls.key}", minimum=1))
+
+    def occurrence(self, device):
+        enrolled = _parse_time(device.get('enrollmentDate'))
+        if enrolled is None or (_now() - enrolled).total_seconds() >= self.minutes * 60:
+            return None
+        # The enrollment date names the occurrence, so a re-enrollment is a new one.
+        return device['enrollmentDate']
+
+    def describe(self):
+        return f"it enrolled in the last {self.minutes} minute{'s' if self.minutes != 1 else ''}"
+
+    def explain(self, device):
+        minutes = int(max(0.0, (_now() - _parse_time(device['enrollmentDate'])).total_seconds()) // 60)
+        if minutes == 0:
+            return "enrolled less than a minute ago"
+        return f"enrolled {minutes} minute{'s' if minutes != 1 else ''} ago"
+
+
 @dataclass(frozen=True)
 class AllOf(Trigger):
     """Several triggers under one `when:`: holds while all of them do, and its occurrence changes when any of
@@ -297,6 +361,11 @@ class AllOf(Trigger):
     @property
     def resets_when_offline(self):
         return any(t.resets_when_offline for t in self.triggers)
+
+    @property
+    def counts_offline(self):
+        # Only when every condition can be checked on an offline device: the others read what it last reported.
+        return all(t.counts_offline for t in self.triggers)
 
     def occurrence(self, device):
         keys = tuple(t.occurrence(device) for t in self.triggers)

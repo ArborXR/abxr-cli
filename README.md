@@ -329,7 +329,7 @@ Automations run inside the CLI using the public API, so an automation only does 
     * --interval: Seconds between checks, overriding the file's `interval` (at least 5).
     * --once: Check once and exit, for running from a scheduler.
     * --dry-run: Log what each automation would do, without doing anything.
-* Description: Runs the automations in the file, logging one line for each task done, refused or skipped. Without `--once` it checks every interval until stopped with Ctrl+C. The file is checked first: typos, unknown keys and group IDs that aren't in the organization stop the command, with every problem listed. The API token needs permission to view devices and groups, and to do the tasks the file uses (remote launch, reboot).
+* Description: Runs the automations in the file, logging one line for each task done, refused or skipped. Without `--once` it checks every interval until stopped with Ctrl+C. The file is checked first: typos, unknown keys, group IDs that aren't in the organization and a `move_to_group` group that isn't configured stop the command, with every problem listed. The API token needs permission to view devices and groups, and to do the tasks the file uses (remote launch, reboot, editing devices to move them).
 
 ##### validate
 * Usage:
@@ -337,7 +337,7 @@ Automations run inside the CLI using the public API, so an automation only does 
 * Positional Arguments:
     * `config`: Path to the automations YAML file.
 * Optional Arguments:
-    * --check-groups: Also check that the file's group IDs exist in your organization. Needs an API token.
+    * --check-groups: Also check that the file's group IDs exist in your organization, and that any `move_to_group` group is configured. Needs an API token.
 * Description: Checks the file without running it and without an API token (unless `--check-groups`). It lists every problem it finds and exits with code 1, or summarizes what each automation will do. Useful in CI before deploying a file.
 
 ##### reference
@@ -379,6 +379,7 @@ Triggers (`when:`):
 | `charging` | the device is charging (`true`) or not (`false`) | `charging: true` |
 | `storage_below_gb` | free storage is below a number of gigabytes (1,000,000,000 bytes each) | `storage_below_gb: 5` |
 | `has_tag` | the device has the tag (matched exactly); pair with `remove_tags` to act once each time someone tags a device | `has_tag: Needs reboot` |
+| `enrolled_within_minutes` | the device enrolled (or re-enrolled) within the last number of minutes; a long-running run fires once per enrollment, for offline devices too when no task needs the headset. `--once`, restarts and `retry_after` repeat it (see New devices below) | `enrolled_within_minutes: 60` |
 | *(no `when:`)* | always: the tasks are done on every targeted device | |
 
 Several triggers under one `when:` must all hold. The automation fires when they all start to hold, and again each time one of them stops and starts again while the others still hold:
@@ -399,6 +400,7 @@ Tasks (`then:`):
 | `shutdown` | shuts the device down | `shutdown: true` |
 | `add_tags` / `remove_tags` | adds or removes tags, by name: one, or a list | `remove_tags: Needs reboot` |
 | `add_release_channel` / `remove_release_channel` | adds or removes a release channel, by ID | `add_release_channel: <release channel id>` |
+| `move_to_group` | moves the device to a group, by ID; it keeps its name and tags and gets the group's configuration. A device already in the group is left alone, and the log says so. The group must be configured | `move_to_group: <group id>` |
 | `webhook` | POSTs JSON about the device and what happened to a URL, such as a Slack incoming webhook (see below) | `webhook: https://hooks.slack.com/services/...` |
 
 `then:` can be a list, done in order. The first task that's refused or fails stops the rest, which are logged as not done:
@@ -425,6 +427,31 @@ The `webhook` task POSTs JSON like this. `text` is a one-line summary, the field
 
 The request carries no ArborXR token. Webhook URLs usually contain a secret, so the log only shows the webhook's host name; keep files with webhook URLs as private as the token.
 
+#### New devices
+
+`enrolled_within_minutes` acts on devices as they enroll, for example to move each new headset out of the group it enrolled into:
+
+```yaml
+automations:
+  - name: New headsets to Training
+    when: {enrolled_within_minutes: 60}
+    then:
+      - move_to_group: <Training group id>
+      - webhook: https://hooks.slack.com/services/...   # optional: tell a channel
+    targets: {groups: [<group new headsets enroll into>]}
+```
+
+It reads the device's enrollment date (`enrollmentDate`, the last enrollment), which the server records, so it also counts devices that went offline after enrolling, as long as every task works without the headset: `move_to_group`, the tag and release channel tasks, and `webhook`. With a task the headset has to carry out, such as `reboot` or `launch_app`, the automation waits until the device is online, since the portal's commands expire within minutes (a reboot after 2); a device that stays offline past the window is missed. In a long-running run, each enrollment fires once, and re-enrolling a device (after a factory reset, say) fires again. When a long-running run starts, devices that enrolled within the window count as new, so a restarted run catches up on the enrollments it missed: choose the window for how long a run might be down. Run a new file with `--dry-run` first to see which devices it would move.
+
+The trigger holds for the whole window, so anything that sees the device again within it does the tasks again: each `--once` run, a restarted long-running run, and `retry_after`, which repeats every task in the list. Moving a device that's already in the group does nothing, and targeting the group devices enroll into means a moved device drops out of the automation, so a move is safe to repeat. Other tasks aren't: a `reboot`, `launch_app` or `webhook` runs again each time. So:
+
+* With `--once`, set the window to the schedule's interval plus the longest a run might start late. A shorter window misses devices that enroll just after one run when the next starts late; with this one, devices that enroll shortly before a run are seen by the next run too, so a task other than a move can run twice.
+* Leave out `retry_after`, unless a task such as `launch_app` needs it, and then expect any `webhook` in the same list to post again on each retry.
+
+The window counts from enrollment. A device enrolled with an expired configuration package waits for an admin to approve it, and doesn't appear in the device list until then; approving it doesn't change its enrollment date, so if approval takes longer than the window, the device is never acted on.
+
+The audit log also records enrollments, but without the device's ID, so the CLI uses the device list instead.
+
 #### Long-running or scheduled
 
 * **Long-running** (`automations run file`): a trigger is an event. Every interval the CLI lists the organization's devices, and an automation fires for each device that has just started to meet its trigger: that just opened the app, or whose battery just dropped below the level. It doesn't fire again until the device has stopped meeting the trigger and starts again. Devices that already meet it when the command starts count as just starting.
@@ -444,7 +471,7 @@ Automations without `when:` are refused in the long-running mode, where they wou
 
 #### In both modes
 
-* Only online devices count. An offline device keeps its last state, so it doesn't fire again just for coming back online. The exceptions are `comes_online` and `headset_worn`, which are about the device's current session: going offline ends their occurrence, so they fire again when it reconnects.
+* Only online devices count. An offline device keeps its last state, so it doesn't fire again just for coming back online. The exceptions are `comes_online` and `headset_worn`, which are about the device's current session: going offline ends their occurrence, so they fire again when it reconnects. `enrolled_within_minutes` counts offline devices too, since it reads only what the server records, unless a task needs the headset (`launch_app`, `clear_app_data`, `reboot`, `shutdown`) or another trigger reads the device, such as `foreground_app`.
 * If the API refuses a task, for example a launch on a device in ArborXR Kiosk Mode, the refusal is logged and the task isn't retried until the trigger fires again. `--dry-run` can't know about these refusals ahead of time.
 * Automations act on any one device at most 5 times in 10 minutes, so two automations that set off each other's trigger can't loop. A firing counts once however many tasks it does. `device_limit:` changes the numbers.
 
@@ -456,7 +483,7 @@ Automations without `when:` are refused in the long-running mode, where they wou
 
 #### Adding triggers and tasks
 
-Triggers live in `abxr/automation_triggers.py` and tasks in `abxr/automation_tasks.py`. Each is a small class registered under its key in the file, with a `summary` and an `example` that `automations reference` shows (the tests load every example), and each module's docstring shows a complete example. A new trigger only has to say, for one device from the device list, whether the trigger holds right now; a new task only has to do one thing for one device. The engine takes care of targeting, combining triggers, running task lists, firing once per occurrence, retries, offline devices, the per-device limit and logging.
+Triggers live in `abxr/automation_triggers.py` and tasks in `abxr/automation_tasks.py`. Each is a small class registered under its key in the file, with a `summary` and an `example` that `automations reference` shows (the tests load every example), and each module's docstring shows a complete example. A new trigger only has to say, for one device from the device list, whether the trigger holds right now; a new task only has to do one thing for one device, or say why there was nothing to do. The engine takes care of targeting, combining triggers, running task lists, firing once per occurrence, retries, offline devices, the per-device limit and logging.
 
 
 ## CLI Usage Examples

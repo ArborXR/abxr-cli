@@ -36,6 +36,7 @@ DEVICE_CALLS = [
     ("attach_tags_to_device", ("d1", ["Room 4"]), "PATCH /devices/{deviceId}/tags/attach"),
     ("detach_tags_from_device", ("d1", ["Room 4"]), "PATCH /devices/{deviceId}/tags/detach"),
     ("clear_package_data", ("d1", "com.acme.app"), "POST /devices/{deviceId}/clear-data/packages/{packageName}"),
+    ("move_device_to_group", ("d1", "g1"), "PUT /devices/{deviceId}"),
 ]
 
 
@@ -61,6 +62,7 @@ TASK_OPERATIONS = {
     "remove_tags": "PATCH /devices/{deviceId}/tags/detach",
     "add_release_channel": "POST /devices/{deviceId}/release-channels",
     "remove_release_channel": "DELETE /devices/{deviceId}/release-channels/{releaseChannelId}",
+    "move_to_group": "PUT /devices/{deviceId}",
 }
 
 

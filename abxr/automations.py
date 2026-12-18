@@ -70,6 +70,16 @@ class Automation:
             return True
         return not self.group_ids.isdisjoint(_group_chain(device.get('group')))
 
+    @property
+    def checks_offline_devices(self):
+        """Whether offline devices are checked: when the trigger reads only what the server records and no task
+        needs the headset to carry it out. Otherwise an offline device waits until it's back online."""
+        return self.trigger.counts_offline and not any(task.needs_device for task in self.tasks)
+
+    def named_group_ids(self):
+        """Every group the automation names: the groups it targets and the groups its tasks name."""
+        return self.group_ids.union(*(task.group_ids() for task in self.tasks))
+
     def describe(self):
         if self.organization:
             scope = "every device in the organization"
@@ -300,15 +310,36 @@ def check_can_loop(automations):
 
 
 def missing_groups(automations, groups):
-    """A problem for each automation that names groups the organization doesn't have."""
-    known = {group['id'] for group in groups}
-    return [f"automation '{automation.name}': group(s) not found in this organization: {', '.join(missing)}"
-            for automation in automations
-            for missing in [sorted(automation.group_ids - known)] if missing]
+    """A problem for each automation that targets groups the organization doesn't have, and for each task that names
+    a group the organization doesn't have or hasn't configured (the API only puts devices in configured groups)."""
+    known = {group['id']: group for group in groups}
+    problems = []
+    for automation in automations:
+        missing = sorted(automation.group_ids - set(known))
+        if missing:
+            problems.append(f"automation '{automation.name}': group(s) not found in this organization: "
+                            f"{', '.join(missing)}")
+        for task in automation.tasks:
+            for group_id in sorted(task.group_ids()):
+                group = known.get(group_id)
+                if group is None:
+                    problems.append(f"automation '{automation.name}': {task.key}: group not found in this "
+                                    f"organization: {group_id}")
+                elif group.get('isConfigured') is False:
+                    name = f" ({group['name']})" if group.get('name') else ""
+                    problems.append(f"automation '{automation.name}': {task.key}: group {group_id}{name} isn't "
+                                    f"configured yet, and the API only puts devices in configured groups; configure "
+                                    f"it in the portal first")
+    return problems
+
+
+def names_groups(automations):
+    """Whether any automation names a group, as a target or in a task, so the groups need checking."""
+    return any(automation.named_group_ids() for automation in automations)
 
 
 def check_groups_exist(automations, groups):
-    """Raise if an automation names a group the organization does not have."""
+    """Raise if an automation names a group the organization does not have, or one a task can't use."""
     problems = missing_groups(automations, groups)
     if problems:
         raise ValueError("\n".join(problems))
@@ -370,7 +401,9 @@ class AutomationEngine:
 
     Offline devices are left out and keep their state: everything the device list says about them is whatever they
     last reported. Triggers about being connected (resets_when_offline, such as comes_online) are the exception:
-    going offline ends their occurrence.
+    going offline ends their occurrence. Triggers that read only what the server records (counts_offline, such as
+    enrolled_within_minutes) check offline devices like online ones, as long as no task needs the headset to carry
+    it out (needs_device, such as a reboot, whose command would expire before a sleeping headset saw it).
     """
 
     def __init__(self, automations, devices_service, dry_run=False, log=print, clock=time.monotonic,
@@ -423,7 +456,7 @@ class AutomationEngine:
             for device in devices:
                 if not automation.applies_to(device):
                     continue
-                if not device.get('isOnline'):
+                if not device.get('isOnline') and not automation.checks_offline_devices:
                     if automation.trigger.resets_when_offline and (automation.name, device['id']) in self._states:
                         self._states[(automation.name, device['id'])].reset()
                     continue
@@ -451,7 +484,8 @@ class AutomationEngine:
     def _fire(self, automation, device, attempt=1):
         """Do the automation's tasks in order, stopping at the first that is refused or fails.
 
-        Returns (1 if any task was done else 0, whether trying again could help).
+        Returns (1 if any task was done else 0, whether trying again could help). When every task had nothing to do,
+        such as moving a device to the group it's already in, trying again can't help either.
         """
         what_happened = automation.trigger.explain(device)
         prefix = f"[{automation.name}] {_describe_device(device)}"
@@ -468,6 +502,7 @@ class AutomationEngine:
 
         context = TaskContext(self.devices_service, device, automation.name, what_happened)
         done = 0
+        nothing_to_do_count = 0
         for index, task in enumerate(automation.tasks):
             label = f"{prefix}; {task.describe()}{suffix}"
             if self.dry_run:
@@ -475,7 +510,7 @@ class AutomationEngine:
                 continue
 
             try:
-                task.run(context)
+                nothing_to_do = task.run(context)
             except requests.RequestException as e:
                 status = getattr(getattr(e, 'response', None), 'status_code', None)
                 refused = isinstance(e, requests.HTTPError) and status is not None and status < 500
@@ -485,10 +520,14 @@ class AutomationEngine:
                     self._log(f"{prefix}; {later.describe()}{suffix}: not done, a task before it didn't succeed")
                 return self._record(device, done), not refused
 
+            if nothing_to_do:
+                nothing_to_do_count += 1
+                self._log(f"{label}: nothing to do, {nothing_to_do}")
+                continue
             done += 1
             self._log(f"{label}: done")
 
-        return self._record(device, done), True
+        return self._record(device, done), nothing_to_do_count < len(automation.tasks)
 
     def _record(self, device, done):
         """Count a firing that did anything toward the device's limit. Returns 1 if it did."""
@@ -551,12 +590,13 @@ def reference_text():
     """What an automations file can contain, built from the registered triggers and tasks."""
     lines = ["An automations file is YAML. Check one with: abxr-cli automations validate <file>", "", "FILE"]
     lines += _reference_rows(_FILE_REFERENCE, key_width=35)
+    key_width = max(len(key) for key in list(TRIGGERS) + list(TASKS))
     for title, part, registry in (("TRIGGERS (when:)", "when", TRIGGERS), ("TASKS (then:)", "then", TASKS)):
         lines += ["", title]
         for key in sorted(registry):
             cls = registry[key]
-            lines += _reference_rows([(key, cls.summary)], key_width=22)
-            lines.append(f"  {'':22}  {part}: {{{cls.example}}}")
+            lines += _reference_rows([(key, cls.summary)], key_width=key_width)
+            lines.append(f"  {'':{key_width}}  {part}: {{{cls.example}}}")
     return "\n".join(lines)
 
 
@@ -579,7 +619,7 @@ class CommandHandler:
             if not self.args.once:
                 check_can_loop(automations)
 
-            if any(automation.group_ids for automation in automations):
+            if names_groups(automations):
                 check_groups_exist(automations, GroupsService(self.args.url, self.args.token).get_all_groups())
 
             engine = AutomationEngine(
@@ -620,8 +660,8 @@ class CommandHandler:
                 print(f"  - {e.without_path(problem)}")
             sys.exit(1)
 
-        targets_groups = any(automation.group_ids for automation in config.automations)
-        if self.args.check_groups and targets_groups:
+        checks_groups = names_groups(config.automations)
+        if self.args.check_groups and checks_groups:
             groups = GroupsService(self.args.url, self.args.token).get_all_groups()
             problems = missing_groups(config.automations, groups)
             if problems:
@@ -640,5 +680,5 @@ class CommandHandler:
         if (config.action_limit, config.action_window_sec) != (DEVICE_ACTION_LIMIT, DEVICE_ACTION_WINDOW_SEC):
             print(f"Device limit: {_count(config.action_limit, 'action')} per device in "
                   f"{_count(config.action_window_sec // 60, 'minute')}")
-        if targets_groups and not self.args.check_groups:
+        if checks_groups and not self.args.check_groups:
             print("Group IDs weren't checked against your organization; add --check-groups (needs an API token).")

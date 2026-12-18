@@ -4,6 +4,7 @@ import sys
 import textwrap
 import threading
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
@@ -15,12 +16,14 @@ from requests.adapters import Retry
 from abxr import automations as automations_module
 from abxr import cli
 from abxr import automation_tasks as tasks_module
+from abxr import automation_triggers as triggers_module
 from abxr.automation_tasks import (
     TASKS,
     AddReleaseChannel,
     AddTags,
     ClearAppData,
     LaunchApp,
+    MoveToGroup,
     Reboot,
     RemoveReleaseChannel,
     RemoveTags,
@@ -35,6 +38,7 @@ from abxr.automation_triggers import (
     BatteryBelow,
     Charging,
     ComesOnline,
+    EnrolledWithin,
     ForegroundApp,
     HasTag,
     HeadsetWorn,
@@ -52,6 +56,8 @@ from abxr.automations import (
     check_can_loop,
     check_groups_exist,
     load_config,
+    missing_groups,
+    names_groups,
     reference_text,
 )
 from abxr.devices import DevicesService
@@ -178,7 +184,8 @@ class TestLoadConfig:
         ("just text", "expected a mapping"),
         ("automations: [{name: A, when: {foreground_ap: x}, then: {launch_app: y}, targets: {organization: true}}]",
          "automation 'A': when: expected at least one trigger out of battery_below, charging, comes_online, "
-         "foreground_app, has_tag, headset_worn, not_in_app, storage_below_gb; found foreground_ap"),
+         "enrolled_within_minutes, foreground_app, has_tag, headset_worn, not_in_app, storage_below_gb; "
+         "found foreground_ap"),
         ("automations: [{name: A, then: {launch_app: y, reboot: true}, targets: {organization: true}}]",
          "automation 'A': then: found launch_app and reboot; give one task per entry, as a list to do several"),
         ("automations: [{name: A, when: {foreground_app: x, quick: true}, then: {reboot: true}, "
@@ -196,7 +203,7 @@ class TestLoadConfig:
          "automation 'A': then: reboot: expected true"),
         ("automations: [{name: A, then: {}, targets: {organization: true}}]",
          "automation 'A': then: expected one task out of add_release_channel, add_tags, clear_app_data, launch_app, "
-         "reboot, remove_release_channel, remove_tags, shutdown, webhook; found nothing"),
+         "move_to_group, reboot, remove_release_channel, remove_tags, shutdown, webhook; found nothing"),
         ("automations: [{name: A, then: {reboot: true}}]", "automation 'A': missing targets"),
         ("automations: [{name: A, then: {reboot: true}, targets: {}}]",
          "automation 'A': targets: give organization: true, groups or devices"),
@@ -288,9 +295,9 @@ class TestTargets:
 class TestTriggers:
     def test_registered_triggers_and_tasks(self):
         assert set(TRIGGERS) == {"foreground_app", "not_in_app", "battery_below", "charging", "storage_below_gb",
-                                 "has_tag", "comes_online", "headset_worn"}
+                                 "has_tag", "comes_online", "headset_worn", "enrolled_within_minutes"}
         assert set(TASKS) == {"launch_app", "clear_app_data", "reboot", "shutdown", "add_tags", "remove_tags",
-                              "add_release_channel", "remove_release_channel", "webhook"}
+                              "add_release_channel", "remove_release_channel", "webhook", "move_to_group"}
 
     def test_battery_below(self):
         trigger = BatteryBelow(20)
@@ -816,6 +823,13 @@ class FakeV3Handler(BaseHTTPRequestHandler):
         self.server.requests.append(("POST", self.path, body, self.headers.get("Authorization")))
         self._reply(*self.server.launch_replies.get(self.path, (204, None)))
 
+    def do_PUT(self):
+        """Device updates: server.put_replies maps a path to the (status, body) to answer with (200 otherwise)."""
+        length = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(length)) if length else None
+        self.server.requests.append(("PUT", self.path, body, self.headers.get("Authorization")))
+        self._reply(*self.server.put_replies.get(self.path, (200, {"data": {"id": "updated"}})))
+
     def _reply(self, status, payload):
         body = json.dumps(payload).encode() if payload is not None else b""
         self.send_response(status)
@@ -834,6 +848,7 @@ def fake_api(mocker):
     server = HTTPServer(("127.0.0.1", 0), FakeV3Handler)
     server.url = f"http://127.0.0.1:{server.server_address[1]}"
     server.requests, server.devices, server.devices_statuses, server.launch_replies = [], [], [], {}
+    server.put_replies = {}
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield server
@@ -1308,10 +1323,11 @@ class TestEveryProblemAtOnce:
         assert [error.value.without_path(problem) for problem in error.value.problems] == [
             "interval: expected a whole number, at least 5",
             "automation 'Battery alert': when: expected at least one trigger out of battery_below, charging, "
-            "comes_online, foreground_app, has_tag, headset_worn, not_in_app, storage_below_gb; found battery_bellow",
+            "comes_online, enrolled_within_minutes, foreground_app, has_tag, headset_worn, not_in_app, "
+            "storage_below_gb; found battery_bellow",
             "automation 'Battery alert': then: expected one task out of add_release_channel, add_tags, "
-            "clear_app_data, launch_app, reboot, remove_release_channel, remove_tags, shutdown, webhook; "
-            "found webhok",
+            "clear_app_data, launch_app, move_to_group, reboot, remove_release_channel, remove_tags, shutdown, "
+            "webhook; found webhok",
             "automation 'Battery alert': another automation has the same name",
             "automation 'Battery alert': then: task 2: remove_tags: expected a name or a non-empty list of names",
             "automation 'Battery alert': targets: organization: true already covers every device; "
@@ -1463,3 +1479,386 @@ class TestReference:
         cli.main()
 
         assert capsys.readouterr().out.startswith("An automations file is YAML.")
+
+
+# --- Newly enrolled devices and moving a device to a group -----------------------------------------------------------
+
+NOW = datetime(2026, 12, 18, 15, 0, 0, tzinfo=timezone.utc)
+TRAINING = "3f2c1a8e-5b7d-4e19-9c60-2a8d4f1b7e35"
+
+
+def enrolled(minutes_ago):
+    """An enrollmentDate as the v3 API writes it: UTC, milliseconds, Z."""
+    when = NOW - timedelta(minutes=minutes_ago)
+    return when.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+@pytest.fixture
+def now(monkeypatch):
+    """Fix the triggers' clock at NOW; move it with now.set(datetime)."""
+    clock = SimpleNamespace(value=NOW)
+    monkeypatch.setattr(triggers_module, "_now", lambda: clock.value)
+    clock.set = lambda value: setattr(clock, "value", value)
+    return clock
+
+
+def new_devices_automation(minutes=60, task=None, **overrides):
+    fields = dict(name="New headsets", trigger=EnrolledWithin(minutes), tasks=(task or MoveToGroup(TRAINING),),
+                  organization=True)
+    fields.update(overrides)
+    return Automation(**fields)
+
+
+class TestEnrolledWithin:
+    def test_holds_within_the_window(self, now):
+        trigger = EnrolledWithin(60)
+
+        assert trigger.occurrence(device("d1", enrollmentDate=enrolled(0))) == enrolled(0)
+        assert trigger.occurrence(device("d1", enrollmentDate=enrolled(59.9))) == enrolled(59.9)
+        assert trigger.occurrence(device("d1", enrollmentDate=enrolled(60))) is None
+        assert trigger.occurrence(device("d1", enrollmentDate=enrolled(60 * 24))) is None
+
+    def test_a_date_slightly_ahead_of_this_clock_still_holds(self, now):
+        """The server's clock can be a little ahead of the machine running the CLI."""
+        assert EnrolledWithin(60).occurrence(device("d1", enrollmentDate=enrolled(-0.5))) is not None
+
+    @pytest.mark.parametrize("value", [None, "", "yesterday", 12345])
+    def test_a_missing_or_unreadable_date_never_holds(self, now, value):
+        assert EnrolledWithin(60).occurrence(device("d1", enrollmentDate=value)) is None
+
+    def test_reads_dates_without_milliseconds_or_zone(self, now):
+        trigger = EnrolledWithin(60)
+
+        assert trigger.occurrence(device("d1", enrollmentDate="2026-12-18T14:30:00Z")) is not None
+        assert trigger.occurrence(device("d1", enrollmentDate="2026-12-18T14:30:00+00:00")) is not None
+        assert trigger.occurrence(device("d1", enrollmentDate="2026-12-18T14:30:00")) is not None
+        assert trigger.occurrence(device("d1", enrollmentDate="2026-12-18T16:30:00+02:00")) is not None
+        assert trigger.occurrence(device("d1", enrollmentDate="2026-12-18T13:30:00Z")) is None
+
+    def test_each_enrollment_is_its_own_occurrence(self, now):
+        trigger = EnrolledWithin(60)
+
+        first = trigger.occurrence(device("d1", enrollmentDate=enrolled(30)))
+        again = trigger.occurrence(device("d1", enrollmentDate=enrolled(2)))
+
+        assert first and again and first != again
+
+    def test_explains_how_long_ago(self, now):
+        trigger = EnrolledWithin(60)
+
+        assert trigger.explain(device("d1", enrollmentDate=enrolled(0.5))) == "enrolled less than a minute ago"
+        assert trigger.explain(device("d1", enrollmentDate=enrolled(-0.5))) == "enrolled less than a minute ago"
+        assert trigger.explain(device("d1", enrollmentDate=enrolled(1))) == "enrolled 1 minute ago"
+        assert trigger.explain(device("d1", enrollmentDate=enrolled(12.7))) == "enrolled 12 minutes ago"
+
+    def test_describes_the_window(self):
+        assert EnrolledWithin(60).describe() == "it enrolled in the last 60 minutes"
+        assert EnrolledWithin(1).describe() == "it enrolled in the last 1 minute"
+
+    def test_counts_offline_devices_only_when_every_condition_can(self):
+        assert EnrolledWithin(60).counts_offline
+        assert AllOf((EnrolledWithin(60), EnrolledWithin(5))).counts_offline
+        assert not AllOf((EnrolledWithin(60), ForegroundApp(TRAINER))).counts_offline
+        assert not ForegroundApp(TRAINER).counts_offline
+
+    def test_config(self, tmp_path):
+        path = one_automation(tmp_path, f"name: A, when: {{enrolled_within_minutes: 30}}, "
+                                        f"then: {{move_to_group: {TRAINING}}}, targets: {{organization: true}}")
+
+        automation = load_config(path).automations[0]
+
+        assert automation.trigger == EnrolledWithin(30)
+        assert automation.tasks == (MoveToGroup(TRAINING),)
+        assert automation.describe() == (f"when it enrolled in the last 30 minutes, move to group {TRAINING} on every "
+                                         f"device in the organization")
+
+    @pytest.mark.parametrize("value", ["0", "-5", "1.5", "an hour", "true"])
+    def test_config_needs_a_whole_number_of_minutes(self, tmp_path, value):
+        path = one_automation(tmp_path, f"name: A, when: {{enrolled_within_minutes: {value}}}, "
+                                        f"then: {{reboot: true}}, targets: {{organization: true}}")
+
+        with pytest.raises(ConfigError, match="when: enrolled_within_minutes: expected a whole number, at least 1"):
+            load_config(path)
+
+
+class TestNewlyEnrolledFiring:
+    def test_fires_once_per_enrollment(self, mocker, now):
+        engine, service, logs = engine_for(mocker, new_devices_automation())
+
+        engine.check([device("d1", enrollmentDate=enrolled(1))])
+        engine.check([device("d1", enrollmentDate=enrolled(1))])
+        now.set(NOW + timedelta(minutes=90))
+        engine.check([device("d1", enrollmentDate=enrolled(1))])
+
+        service.move_device_to_group.assert_called_once_with("d1", TRAINING)
+        assert logs == [f"[New headsets] Headset d1 (SN-d1) enrolled 1 minute ago; move to group {TRAINING}: done"]
+
+    def test_re_enrolling_fires_again(self, mocker, now):
+        engine, service, _ = engine_for(mocker, new_devices_automation())
+
+        engine.check([device("d1", enrollmentDate=enrolled(20))])
+        engine.check([device("d1", enrollmentDate=enrolled(0))])
+
+        assert service.move_device_to_group.call_count == 2
+
+    def test_devices_enrolled_before_the_window_are_left_alone(self, mocker, now):
+        engine, service, logs = engine_for(mocker, new_devices_automation(minutes=30))
+
+        engine.check([device("old", enrollmentDate=enrolled(31)), device("never", enrollmentDate=None),
+                      device("new", enrollmentDate=enrolled(29))])
+
+        service.move_device_to_group.assert_called_once_with("new", TRAINING)
+        assert len(logs) == 1
+
+    def test_a_device_that_went_offline_after_enrolling_still_counts(self, mocker, now):
+        engine, service, _ = engine_for(mocker, new_devices_automation())
+
+        engine.check([device("d1", online=False, enrollmentDate=enrolled(3)),
+                      device("d2", online=None, enrollmentDate=enrolled(3))])
+
+        assert service.method_calls == [mocker.call.move_device_to_group("d1", TRAINING),
+                                        mocker.call.move_device_to_group("d2", TRAINING)]
+
+    def test_a_task_the_headset_must_carry_out_waits_for_it_to_come_online(self, mocker, now):
+        """A reboot sent to a sleeping headset expires before it wakes, so the automation waits for the device."""
+        engine, service, logs = engine_for(mocker, new_devices_automation(task=Reboot()))
+
+        engine.check([device("d1", online=False, enrollmentDate=enrolled(3))])
+        service.reboot_device.assert_not_called()
+        assert logs == []
+
+        now.set(NOW + timedelta(minutes=10))
+        engine.check([device("d1", enrollmentDate=enrolled(3))])
+        service.reboot_device.assert_called_once_with("d1")
+
+    def test_one_task_that_needs_the_headset_holds_the_whole_list(self, mocker, now):
+        automation = new_devices_automation(tasks=(MoveToGroup(TRAINING), LaunchApp(COMPANION)))
+        engine, service, _ = engine_for(mocker, automation)
+
+        engine.check([device("d1", online=False, enrollmentDate=enrolled(3))])
+        assert service.method_calls == []
+
+        engine.check([device("d1", enrollmentDate=enrolled(3))])
+        assert service.method_calls == [mocker.call.move_device_to_group("d1", TRAINING),
+                                        mocker.call.launch_package("d1", COMPANION, False)]
+
+    def test_a_device_offline_until_the_window_ends_is_missed(self, mocker, now):
+        engine, service, _ = engine_for(mocker, new_devices_automation(task=Reboot()))
+
+        engine.check([device("d1", online=False, enrollmentDate=enrolled(3))])
+        now.set(NOW + timedelta(minutes=90))
+        engine.check([device("d1", enrollmentDate=enrolled(3))])
+
+        service.reboot_device.assert_not_called()
+
+    def test_which_tasks_need_the_headset(self):
+        assert {key for key, cls in TASKS.items() if not cls.needs_device} == {
+            "move_to_group", "add_tags", "remove_tags", "add_release_channel", "remove_release_channel", "webhook"}
+
+    def test_checks_offline_devices_only_for_server_side_tasks(self):
+        assert new_devices_automation().checks_offline_devices
+        assert new_devices_automation(tasks=(MoveToGroup(TRAINING), Webhook("https://hooks.example.com/x"))) \
+            .checks_offline_devices
+        assert not new_devices_automation(tasks=(MoveToGroup(TRAINING), Reboot())).checks_offline_devices
+        assert not org_automation(task=AddTags(("x",))).checks_offline_devices
+
+    def test_offline_devices_are_still_skipped_when_another_condition_reads_the_device(self, mocker, now):
+        trigger = AllOf((EnrolledWithin(60), ForegroundApp(TRAINER)))
+        engine, service, _ = engine_for(mocker, new_devices_automation(trigger=trigger))
+
+        engine.check([device("d1", online=False, running=TRAINER, enrollmentDate=enrolled(3))])
+        service.move_device_to_group.assert_not_called()
+
+        engine.check([device("d1", running=TRAINER, enrollmentDate=enrolled(3))])
+        service.move_device_to_group.assert_called_once_with("d1", TRAINING)
+
+    def test_once_fires_for_every_device_still_in_the_window(self, mocker, now):
+        """From a scheduler, each run fires for every device enrolled within the window, moved or not."""
+        engine, service, logs = engine_for(mocker, new_devices_automation())
+        service.get_all_devices.return_value = [device("d1", enrollmentDate=enrolled(5), group=group(TRAINING))]
+
+        engine.run(15, once=True)
+
+        service.move_device_to_group.assert_not_called()
+        assert logs == [f"[New headsets] Headset d1 (SN-d1) enrolled 5 minutes ago; move to group {TRAINING}: "
+                        f"nothing to do, already in {TRAINING}"]
+
+    def test_the_webhook_says_what_happened(self, now):
+        context = TaskContext(None, device("d1", enrollmentDate=enrolled(2)), "New headsets",
+                              EnrolledWithin(60).explain(device("d1", enrollmentDate=enrolled(2))))
+
+        assert Webhook("https://hooks.example.com/x").payload(context)["text"] == \
+            "[New headsets] Headset d1 (SN-d1) enrolled 2 minutes ago"
+
+
+class TestMoveToGroup:
+    def test_moves_the_device(self, mocker):
+        service = mocker.MagicMock()
+
+        result = MoveToGroup(TRAINING).run(TaskContext(service, device("d1", group=group("staging")), "A"))
+
+        assert result is None
+        service.move_device_to_group.assert_called_once_with("d1", TRAINING)
+
+    def test_a_device_already_in_the_group_is_left_alone(self, mocker):
+        service = mocker.MagicMock()
+        in_training = device("d1", group={"id": TRAINING, "name": "Training"})
+
+        assert MoveToGroup(TRAINING).run(TaskContext(service, in_training, "A")) == "already in Training"
+        service.move_device_to_group.assert_not_called()
+
+    def test_a_subgroup_of_the_group_is_not_the_group(self, mocker):
+        service = mocker.MagicMock()
+
+        MoveToGroup(TRAINING).run(TaskContext(service, device("d1", group=group("sub", parent=group(TRAINING))), "A"))
+
+        service.move_device_to_group.assert_called_once_with("d1", TRAINING)
+
+    def test_names_its_group(self):
+        assert MoveToGroup(TRAINING).group_ids() == frozenset({TRAINING})
+        assert Reboot().group_ids() == frozenset()
+        assert MoveToGroup(TRAINING).describe() == f"move to group {TRAINING}"
+
+    def test_nothing_to_do_does_not_count_toward_the_device_limit(self, mocker, now):
+        engine, service, logs = engine_for(mocker, new_devices_automation(),
+                                           org_automation(name="Reboot", trigger=HasTag("x"), task=Reboot()))
+        engine.action_limit = 1
+        in_training = dict(group={"id": TRAINING, "name": "Training"}, tags=["x"], enrollmentDate=enrolled(1))
+
+        engine.check([device("d1", **in_training)])
+
+        service.reboot_device.assert_called_once_with("d1")
+        assert logs == [
+            f"[New headsets] Headset d1 (SN-d1) enrolled 1 minute ago; move to group {TRAINING}: nothing to do, "
+            "already in Training",
+            "[Reboot] Headset d1 (SN-d1) has the tag x; reboot: done",
+        ]
+
+    def test_nothing_to_do_is_not_retried(self, mocker, now):
+        clock = FakeClock()
+        engine, service, logs = engine_for(mocker, new_devices_automation(retry_after=60), clock=clock)
+        in_training = device("d1", group={"id": TRAINING, "name": "Training"}, enrollmentDate=enrolled(1))
+
+        engine.check([in_training])
+        clock.now += 120
+        engine.check([in_training])
+
+        assert len(logs) == 1
+
+    def test_a_move_is_retried_like_any_task(self, mocker, now):
+        """With retry_after, a move that was done is tried again while the trigger holds; it then finds nothing to do
+        and stops."""
+        clock = FakeClock()
+        engine, service, logs = engine_for(mocker, new_devices_automation(retry_after=60), clock=clock)
+
+        engine.check([device("d1", group=group("staging"), enrollmentDate=enrolled(1))])
+        for _ in range(3):
+            clock.now += 60
+            engine.check([device("d1", group={"id": TRAINING, "name": "Training"}, enrollmentDate=enrolled(1))])
+
+        service.move_device_to_group.assert_called_once_with("d1", TRAINING)
+        assert logs[1] == (f"[New headsets] Headset d1 (SN-d1) enrolled 1 minute ago; move to group {TRAINING} "
+                           f"(attempt 2): nothing to do, already in Training")
+        assert len(logs) == 2
+
+    def test_a_task_list_goes_on_after_nothing_to_do(self, mocker, now):
+        automation = new_devices_automation(tasks=(MoveToGroup(TRAINING), AddTags(("New",))))
+        engine, service, logs = engine_for(mocker, automation)
+
+        engine.check([device("d1", group={"id": TRAINING, "name": "Training"}, enrollmentDate=enrolled(1))])
+
+        assert service.method_calls == [mocker.call.attach_tags_to_device("d1", ["New"])]
+        assert logs[-1].endswith("add the tag New: done")
+
+    def test_dry_run_moves_nothing(self, mocker, now):
+        engine, service, logs = engine_for(mocker, new_devices_automation(), dry_run=True)
+
+        engine.check([device("d1", enrollmentDate=enrolled(1))])
+
+        service.move_device_to_group.assert_not_called()
+        assert logs[0].endswith(f"move to group {TRAINING}: skipped (dry run)")
+
+
+class TestMoveToGroupThroughHttp:
+    def test_sends_only_the_group_and_reports_a_refusal(self, fake_api, now):
+        fake_api.devices = [device("d1", enrollmentDate=enrolled(2)), device("d2", enrollmentDate=enrolled(2))]
+        fake_api.put_replies = {"/api/v3/devices/d2": (422, {
+            "message": "The selected group must be configured and must belong to the same organization as the "
+                       "device."})}
+        logs = []
+        engine = AutomationEngine([new_devices_automation()], DevicesService(fake_api.url, "tok"), log=logs.append)
+
+        engine.run(15, once=True)
+
+        assert [(path, body, auth) for method, path, body, auth in fake_api.requests if method == "PUT"] == [
+            ("/api/v3/devices/d1", {"groupId": TRAINING}, "Bearer tok"),
+            ("/api/v3/devices/d2", {"groupId": TRAINING}, "Bearer tok"),
+        ]
+        assert logs == [
+            f"[New headsets] Headset d1 (SN-d1) enrolled 2 minutes ago; move to group {TRAINING}: done",
+            f"[New headsets] Headset d2 (SN-d2) enrolled 2 minutes ago; move to group {TRAINING}: refused: 422 The "
+            "selected group must be configured and must belong to the same organization as the device.",
+        ]
+
+
+MOVE_ON_DEVICE = (f"name: Move, when: {{enrolled_within_minutes: 60}}, then: {{move_to_group: {TRAINING}}}, "
+                  "targets: {devices: [d1]}")
+
+
+class TestGroupsTasksName:
+    def test_names_groups_counts_targets_and_tasks(self):
+        assert not names_groups([org_automation()])
+        assert names_groups([org_automation(organization=False, group_ids=frozenset({"g1"}))])
+        assert names_groups([new_devices_automation()])
+
+    def test_a_task_group_must_exist_and_be_configured(self):
+        groups = [{"id": TRAINING, "name": "Training", "isConfigured": True},
+                  {"id": "pending", "name": "From HMS", "isConfigured": False}]
+
+        assert missing_groups([new_devices_automation()], groups) == []
+        assert missing_groups([new_devices_automation(task=MoveToGroup("pending"))], groups) == [
+            "automation 'New headsets': move_to_group: group pending (From HMS) isn't configured yet, and the API "
+            "only puts devices in configured groups; configure it in the portal first"]
+        assert missing_groups([new_devices_automation(task=MoveToGroup("gone"))], groups) == [
+            "automation 'New headsets': move_to_group: group not found in this organization: gone"]
+
+    def test_a_group_list_without_isconfigured_is_not_held_against_the_task(self):
+        assert missing_groups([new_devices_automation()], [{"id": TRAINING}]) == []
+
+    def test_run_checks_a_task_group_even_without_group_targets(self, tmp_path, no_api):
+        no_api.groups.return_value.get_all_groups.return_value = [
+            {"id": TRAINING, "name": "Training", "isConfigured": False}]
+        path = one_automation(tmp_path, MOVE_ON_DEVICE)
+
+        with pytest.raises(ValueError, match="move_to_group: group .* isn't configured yet"):
+            CommandHandler(run_args(path)).run()
+
+        no_api.run.assert_not_called()
+
+    def test_run_goes_ahead_when_the_task_group_is_fine(self, tmp_path, no_api):
+        no_api.groups.return_value.get_all_groups.return_value = [{"id": TRAINING, "isConfigured": True}]
+
+        CommandHandler(run_args(one_automation(tmp_path, MOVE_ON_DEVICE))).run()
+
+        no_api.run.assert_called_once()
+
+    def test_validate_check_groups_reports_the_task_group(self, tmp_path, no_api, capsys):
+        no_api.groups.return_value.get_all_groups.return_value = [{"id": "other"}]
+        path = one_automation(tmp_path, MOVE_ON_DEVICE)
+
+        with pytest.raises(SystemExit) as exit_info:
+            CommandHandler(validate_args(path, check_groups=True)).run()
+
+        assert exit_info.value.code == 1
+        assert capsys.readouterr().out.splitlines() == [
+            f"{path}: 1 problem",
+            f"  - automation 'Move': move_to_group: group not found in this organization: {TRAINING}",
+        ]
+
+    def test_validate_without_check_groups_says_the_task_group_was_not_checked(self, tmp_path, no_api, capsys):
+        CommandHandler(validate_args(one_automation(tmp_path, MOVE_ON_DEVICE))).run()
+
+        out = capsys.readouterr().out
+        assert f"Move: when it enrolled in the last 60 minutes, move to group {TRAINING} on 1 device" in out
+        assert "Group IDs weren't checked" in out
+        no_api.groups.assert_not_called()
