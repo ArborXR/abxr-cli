@@ -316,15 +316,17 @@ class HeadsetWorn(Trigger):
 @dataclass(frozen=True)
 class EnrolledWithin(Trigger):
     """Holds while the device enrolled within the last number of minutes, by its enrollment date (the last
-    enrollment, so re-enrolling counts). Each enrollment is one occurrence.
+    enrollment, so re-enrolling counts). Each enrollment is one occurrence, so a long-running run fires once for it;
+    anything that sees the device again within the window (a --once run, a restart, retry_after) fires again.
 
     The server records the enrollment, so offline devices count too: a headset that enrolled and went to sleep
     before the check still fires, as long as every task works without the headset (moving it to a group, tags,
     release channels, a webhook). With a task it has to carry out, such as a reboot, it fires once the device is
     back online within the window. When a run starts, devices that enrolled within the window count as new, which is
     how a restarted run catches up on enrollments it missed."""
-    summary = ("The device enrolled (or re-enrolled) within the last number of minutes. Fires once per enrollment; "
-               "offline devices count when no task needs the headset, such as move_to_group or tags.")
+    summary = ("The device enrolled (or re-enrolled) within the last number of minutes. A long-running run fires "
+               "once per enrollment; --once runs and restarts fire again within the window. Offline devices count "
+               "when no task needs the headset, such as move_to_group or tags.")
     example = "enrolled_within_minutes: 60"
     minutes: int
     counts_offline = True
