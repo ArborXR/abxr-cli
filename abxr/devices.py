@@ -209,6 +209,19 @@ class DevicesService(ApiService):
 
         return self._parse_response(response)
 
+    def move_device_to_group(self, device_id, group_id):
+        """Move a device to a group. Only groupId is sent, so the device keeps its name and tags."""
+        url = self._url('devices', device_id)
+
+        data = {
+            'groupId': group_id
+        }
+
+        response = self.client.put(url, json=data, headers=self.headers)
+        response.raise_for_status()
+
+        return self._parse_response(response)
+
 
 
 class CommandHandler:

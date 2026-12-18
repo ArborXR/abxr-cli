@@ -30,7 +30,10 @@ To add a task:
 
 `summary` and `example` show it in `abxr-cli automations reference`; the tests load every example. Options a
 task accepts besides its own key go in `options` and arrive in `from_config`, as `quit_current_app` does
-for `launch_app`. Add tests in tests/test_automations.py and a line for it in the README's automations section.
+for `launch_app`. A task that finds nothing to do for a device returns a short reason instead of None, which the log
+shows in place of "done", as `move_to_group` does for a device already in the group. A task that names groups
+returns their IDs from `group_ids()`, so the command checks them before it runs. Add tests in
+tests/test_automations.py and a line for it in the README's automations section.
 """
 
 from dataclasses import dataclass
@@ -79,12 +82,19 @@ class Task:
         raise NotImplementedError
 
     def run(self, context):
-        """Do the task for context.device, raising the requests exception if it's refused or fails."""
+        """Do the task for context.device, raising the requests exception if it's refused or fails.
+
+        Returns None when the task was done, or a short reason when there was nothing to do, such as
+        'already in the group'."""
         raise NotImplementedError
 
     def describe(self):
         """The task as a phrase, such as 'launch com.acme.companion'."""
         raise NotImplementedError
+
+    def group_ids(self):
+        """IDs of the groups the task names, which the command checks against the organization before running."""
+        return frozenset()
 
 
 def _true_only(value, where):
@@ -260,6 +270,38 @@ class RemoveReleaseChannel(Task):
 
     def describe(self):
         return f"remove release channel {self.release_channel_id}"
+
+
+@task("move_to_group")
+@dataclass(frozen=True)
+class MoveToGroup(Task):
+    """Moves the device to a group, by ID. Only the group is changed: the device keeps its name and tags, and gets
+    the new group's configuration. A device already in the group is left alone.
+
+    The API only moves devices into a configured group of the same organization; the command checks both before it
+    runs.
+    """
+    summary = ("Moves the device to a group, by ID. The device keeps its name and tags; one already in the group is "
+               "left alone. The group must be configured.")
+    example = "move_to_group: 3f2c1a8e-5b7d-4e19-9c60-2a8d4f1b7e35"
+    group_id: str
+
+    @classmethod
+    def from_config(cls, value, options, where):
+        return cls(group_id=automation_config.text(value, f"{where}: {cls.key}"))
+
+    def run(self, context):
+        current = context.device.get('group') or {}
+        if current.get('id') == self.group_id:
+            return f"already in {current.get('name') or 'the group'}"
+        context.devices_service.move_device_to_group(context.device['id'], self.group_id)
+        return None
+
+    def describe(self):
+        return f"move to group {self.group_id}"
+
+    def group_ids(self):
+        return frozenset((self.group_id,))
 
 
 _webhook_session = None
