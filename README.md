@@ -443,7 +443,12 @@ automations:
 
 It reads the device's enrollment date (`enrollmentDate`, the last enrollment), which the server records, so it also counts devices that went offline after enrolling, as long as every task works without the headset: `move_to_group`, the tag and release channel tasks, and `webhook`. With a task the headset has to carry out, such as `reboot` or `launch_app`, the automation waits until the device is online, since the portal's commands expire within minutes (a reboot after 2); a device that stays offline past the window is missed. Each enrollment fires once, and re-enrolling a device (after a factory reset, say) fires again. When a long-running run starts, devices that enrolled within the window count as new, so a restarted run catches up on the enrollments it missed: choose the window for how long a run might be down. Run a new file with `--dry-run` first to see which devices it would move.
 
-With `--once`, every run fires for each device still within the window, so set the window a little longer than the schedule's interval. Moving a device that's already in the group does nothing, and targeting the group devices enroll into means a moved device drops out of the automation.
+The trigger holds for the whole window, so anything that sees the device again within it does the tasks again: each `--once` run, a restarted long-running run, and `retry_after`, which repeats every task in the list. Moving a device that's already in the group does nothing, and targeting the group devices enroll into means a moved device drops out of the automation, so a move is safe to repeat. Other tasks aren't: a `reboot`, `launch_app` or `webhook` runs again each time. So:
+
+* With `--once`, set the window a little longer than the schedule's interval, so each enrollment is seen by one run, or two when a run starts late.
+* Leave out `retry_after`, unless a task such as `launch_app` needs it, and then expect any `webhook` in the same list to post again on each retry.
+
+The window counts from enrollment. A device enrolled with an expired configuration package waits for an admin to approve it, and doesn't appear in the device list until then; approving it doesn't change its enrollment date, so if approval takes longer than the window, the device is never acted on.
 
 The audit log also records enrollments, but without the device's ID, so the CLI uses the device list instead.
 
